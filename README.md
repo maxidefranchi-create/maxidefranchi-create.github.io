@@ -29,6 +29,21 @@ La voz se analiza en el dispositivo. No se envía audio a ningún servidor.
 - **Habla conectada**: ocho lecciones sobre cómo se pegan y se recortan las palabras (linking, formas débiles, contracciones, gonna y wanna, la t americana, can y can't, la -s final y el ritmo).
 - **Oído fino y trabalenguas**: can o can't, thirteen o thirty, contracciones, palabras que se confunden y 16 trabalenguas.
 
+## Voz 3
+
+- **Hoy renovado.** Plan del día armado según lo que te falta (pronunciación, escucha, conversación y repaso), meta diaria con anillo, nivel y puntos, racha y gráfico de la semana.
+- **¿Cómo se dice?** Decís una frase en castellano y la app la reconoce, busca entre 219 frases y expresiones (incluidas las argentinas) cómo la dice un nativo y suma una traducción automática con Whisper.
+- **Eco.** Escuchás una frase sin leerla y la repetís de memoria. Cinco niveles, de 3 a 20 palabras, que se desbloquean de a uno.
+- **Números.** Precios, horas, fechas, años, teléfonos y cantidades, para elegir lo que escuchaste o decirlo vos.
+- **Deletreo.** Letras que se confunden, nombres, mails y códigos deletreados, y el alfabeto con las trampas típicas.
+- **Textos para escuchar y leer.** Doce mensajes, anuncios, noticias y charlas reales: los escuchás y respondés tres preguntas, o los leés en voz alta frase por frase.
+- **Ocho misiones nuevas**, 22 en total: banco, alquiler de auto, farmacia, excursión, entrevista a una vocera, contratar un diseñador, objetos perdidos y la vecina nueva.
+- **Comparar** tu voz con el modelo, una después de la otra, en cada resultado.
+- **Manos libres.** En charlas y misiones el micrófono se abre solo cuando te toca hablar.
+- **Progreso y medallas.** Mapa de tus 17 sonidos, evolución de tu nivel de conversación y 18 medallas.
+- **Ajustes.** Elegir la voz del teléfono, velocidad, meta diaria, tema claro u oscuro, y copia de seguridad del progreso en un archivo.
+- **Actualizaciones sin vueltas.** Cuando hay una versión nueva se baja completa y la app se recarga sola si no estás en medio de algo. La pantalla no se apaga mientras practicás.
+
 ## Créditos
 
 - Reconocimiento: Whisper (OpenAI, licencia MIT), versión ONNX cuantizada de Xenova.

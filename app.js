@@ -66,11 +66,11 @@
     catch (e) { return JSON.parse(JSON.stringify(DEF)); }
   }
   let ST = load();
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { try { ST.hist = ST.hist.slice(0, 120); ST.diags = (ST.diags || []).slice(0, 12); ST.book = (ST.book || []).slice(0, 150); localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e2) {} } };
   const dkey = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  const markDay = () => { const k = dkey(new Date()); ST.days[k] = (ST.days[k] || 0) + 1; };
+  const markDay = (cat) => { const k = dkey(new Date()); ST.days[k] = (ST.days[k] || 0) + 1; ST.xp = (ST.xp || 0) + 2; const t = today(); t[cat || "pron"] = (t[cat || "pron"] || 0) + 1; medalCheck(); };
   function streak() { let n = 0; const d = new Date(); if (!ST.days[dkey(d)]) d.setDate(d.getDate() - 1); while (ST.days[dkey(d)]) { n++; d.setDate(d.getDate() - 1); } return n; }
-  function logHist(k, s, extra) { ST.hist.unshift(Object.assign({ t: Date.now(), k, s }, extra || {})); ST.hist = ST.hist.slice(0, 300); markDay(); save(); }
+  function logHist(k, s, extra) { ST.hist.unshift(Object.assign({ t: Date.now(), k, s }, extra || {})); ST.hist = ST.hist.slice(0, 300); ST.xp = (ST.xp || 0) + (XPK[k] || 0); markDay(CATK[k] || "pron"); save(); }
   const RULE_C = { IH_IY: "ih_iy", IY_IH: "ih_iy", V_B: "v_b", B_V: "v_b", HH_0: "h", HH_ADD: "h", Y_JH: "y", Y_SH: "y", JH_Y: "y", SH_Y: "y", SH_CH: "sh_ch", CH_SH: "sh_ch", TH_T: "th", TH_S: "th", TH_F: "th", T_TH: "th", S_TH: "th", F_TH: "th", DH_D: "dh", D_DH: "dh", AE_EH: "ae", AE_AH: "ae", AH_AE: "ae", EH_AE: "ae", AH_AA: "ae", AA_AH: "ae", UH_UW: "uh_uw", UW_UH: "uh_uw", Z_S: "z_s", S_Z: "z_s", S_0: "z_s", ED_0: "ed", ED_ADD: "ed" };
   function cStat(id) { return ST.contrasts[id] || (ST.contrasts[id] = { n: 0, ok: 0, recent: [] }); }
   function acc(id) { const s = ST.contrasts[id]; if (!s || !s.recent.length) return null; return Math.round(100 * s.recent.reduce((a, b) => a + b, 0) / s.recent.length); }
@@ -111,6 +111,7 @@
     },
     pick(o) {
       o = o || {};
+      if (ST.settings.voice && !o.tone && !(o.accent && o.accent !== ST.settings.accent)) { const mine = this.voices.find((v) => v.name === ST.settings.voice); if (mine) return mine; }
       const want = (o.accent || ST.settings.accent) === "UK" ? /en[-_]GB/i : /en[-_]US/i;
       const loc = this.voices.filter((v) => v.localService !== false), base = loc.length ? loc : this.voices;
       const pool = base.filter((v) => want.test(v.lang)), p = pool.length ? pool : base;
@@ -323,6 +324,8 @@
         if (type === "pair") return this.main.pair(payload.audio, payload.target, payload.others, payload.lam);
         if (type === "sentence") return this.main.sentence(payload.audio, payload.target, conf, { flagThreshold: payload.flagThreshold, strongThreshold: payload.strongThreshold, lam: payload.lam, skipHeard: true });
         if (type === "heard") return this.main.heardLast();
+        if (type === "es") return this.main.spanish(payload.audio);
+        if (type === "tr") return this.main.translateLast();
         return this.main.free(payload.audio);
       }
     },
@@ -412,11 +415,14 @@
   function perfNote(ms) {
     if (Eng.status !== "ready") return;
     slowCount = ms > 9000 ? slowCount + 1 : 0;
-    if (slowCount === 2 && ST.settings.model === "whisper-base") toast("Si el análisis te resulta lento, probá el reconocedor Rápido en Progreso.");
+    if (slowCount === 2 && ST.settings.model === "whisper-base") toast("Si el análisis te resulta lento, probá el reconocedor Rápido en Ajustes.");
   }
   function bindCommon(root) {
     $$("[data-say]", root).forEach((b) => (b.onclick = () => TTS.say(b.getAttribute("data-say"), b.hasAttribute("data-slow") ? 0.65 : undefined, b.dataset.tone ? { tone: b.dataset.tone, accent: b.dataset.accent } : undefined)));
     $$("[data-me]", root).forEach((b) => (b.onclick = () => { if (lastAudio) Mic.play(lastAudio); }));
+    $$("[data-cmp]", root).forEach((b) => (b.onclick = async () => { if (!lastAudio) return; b.disabled = true; try { await Mic.play(lastAudio); await sleep(300); await TTS.say(b.getAttribute("data-cmp"), null, { whole: true }); } finally { b.disabled = false; } }));
+    $$("[data-book]", root).forEach((b) => (b.onclick = () => { const ok = bookAdd(b.getAttribute("data-book"), b.getAttribute("data-bookp") || b.getAttribute("data-book"), "key"); save(); b.setAttribute("aria-pressed", "true"); toast(ok ? "Guardada en tu cuaderno. Vuelve en el repaso." : "Ya estaba en tu cuaderno."); }));
+    $$("[data-hf]", root).forEach((b) => (b.onclick = () => { ST.settings.handsfree = !ST.settings.handsfree; save(); b.setAttribute("aria-pressed", String(!!ST.settings.handsfree)); toast(ST.settings.handsfree ? "Manos libres activado. El micrófono se abre solo cuando te toca." : "Manos libres desactivado."); }));
     $$("[data-word]", root).forEach((b) => (b.onclick = () => openWord(b.getAttribute("data-word"))));
     $$("[data-guide]", root).forEach((b) => (b.onclick = () => { closeSheet(); go({ name: "guia", id: b.getAttribute("data-guide"), word: b.getAttribute("data-gword") || null, from: Object.assign({}, view) }); }));
     $$("[data-es]", root).forEach((b) => (b.onclick = () => { const es = b.closest(".bub").querySelector(".es"); if (es) { es.hidden = !es.hidden; b.setAttribute("aria-pressed", String(!es.hidden)); } }));
@@ -440,13 +446,13 @@
     const pct = Math.round(r.p * 100);
     let head;
     if (r.verdict === "unclear") return `<div class="verdict mid"><strong>No se entendió la palabra</strong><span>El reconocedor no escuchó «${esc(target)}» ni «${esc(other)}». Decí solo la palabra, clara y separada.</span></div>
-      <div class="row"><button class="btn sm" data-me>${I.me} Escucharte</button><button class="btn sm" data-say="${esc(target)}">${I.speaker} Modelo</button>${mouthBtn}</div>`;
+      <div class="row"><button class="btn sm" data-me>${I.me} Escucharte</button><button class="btn sm" data-cmp="${esc(target)}">${I.repeat} Comparar</button><button class="btn sm" data-say="${esc(target)}">${I.speaker} Modelo</button>${mouthBtn}</div>`;
     if (r.verdict === "good") head = `<div class="verdict good"><strong>Bien, sonó «${esc(target)}»</strong><span>Se distingue de «${esc(other)}».</span></div>`;
     else if (r.verdict === "mid") head = `<div class="verdict mid"><strong>Quedó entre «${esc(target)}» y «${esc(other)}»</strong><span>${esc(tipFor(rule, target, other))}</span></div>`;
     else head = `<div class="verdict bad"><strong>Sonó «${esc(other)}»</strong><span>${esc(tipFor(rule, target, other))}</span></div>`;
     return `${head}
       <div class="split" role="img" aria-label="${pct}% ${esc(target)}"><div class="a" style="flex:${Math.max(pct, 1)} 1 0">${esc(target)} ${pct}%</div><div class="b" style="flex:${Math.max(100 - pct, 1)} 1 0">${esc(other)}</div></div>
-      <div class="row"><button class="btn sm" data-me>${I.me} Escucharte</button><button class="btn sm" data-say="${esc(target)}">${I.speaker} Modelo</button><button class="btn sm" data-say="${esc(target)}" data-slow>Lento</button>${r.verdict === "good" ? "" : mouthBtn}</div>`;
+      <div class="row"><button class="btn sm" data-me>${I.me} Escucharte</button><button class="btn sm" data-cmp="${esc(target)}">${I.repeat} Comparar</button><button class="btn sm" data-say="${esc(target)}">${I.speaker} Modelo</button><button class="btn sm" data-say="${esc(target)}" data-slow>Lento</button>${r.verdict === "good" ? "" : mouthBtn}</div>`;
   }
   async function analyzeSentence(audio, text) {
     const tiny = ST.settings.model === "whisper-tiny";
@@ -469,7 +475,7 @@
       <div class="words">${chips}</div><p class="tiny">Tocá una palabra para ver cómo se mueve la boca.</p>
       ${tips ? `<div class="stack">${tips}</div>` : `<div class="verdict good"><strong>Muy bien</strong><span>No apareció ninguna confusión típica en esta frase.</span></div>`}
       <div class="stack"><p class="tiny">Lo que entendió el reconocedor</p><p class="heard" data-heard>${r.heard ? esc(r.heard) : '<span class="muted">Transcribiendo…</span>'}</p></div>
-      <div class="row"><button class="btn sm" data-me>${I.me} Escucharte</button><button class="btn sm" data-say="${esc(r.target)}">${I.speaker} Modelo</button><button class="btn sm" data-say="${esc(r.target)}" data-slow>Lento</button></div>`;
+      <div class="row"><button class="btn sm" data-me>${I.me} Escucharte</button><button class="btn sm" data-cmp="${esc(r.target)}">${I.repeat} Comparar</button><button class="btn sm" data-say="${esc(r.target)}">${I.speaker} Modelo</button><button class="btn sm" data-say="${esc(r.target)}" data-slow>Lento</button></div>`;
   }
   function fillHeard() {
     const box = $("[data-heard]"); if (!box) return;
@@ -488,10 +494,10 @@
 
   /* ---------- navegación ---------- */
   let view = { name: "hoy" };
-  const TABS = [["hoy", "Hoy", I.home], ["sonidos", "Sonidos", I.mouth], ["frases", "Frases", I.text], ["repeti", "Repetí", I.repeat], ["charla", "Charlá", I.chat]];
+  const TABS = [["hoy", "Hoy", I.home], ["sonidos", "Sonidos", I.mouth], ["frases", "Frases", I.text], ["escucha", "Escuchá", I.ear], ["charla", "Charlá", I.chat]];
   function renderTabs() {
     const nm = view.name === "decir" && view.from ? view.from.name : view.name;
-    const cur = { mision: "charla", gen: "charla", repaso: "charla", cuaderno: "charla", stress: "sonidos", entona: "sonidos", cs: "sonidos", twist: "sonidos", camino: "sonidos", decir: "charla", hoy: "hoy", session: "hoy", progreso: "hoy", pares: "sonidos", sonidos: "sonidos", guia: "sonidos", drill: "sonidos", wdrill: "sonidos", oido: "sonidos", dificiles: "sonidos", diag: "charla", frases: "frases", serie: "frases", repeti: "repeti", habla: "charla", charla: "charla", conv: "charla", ia: "charla", iachat: "charla" }[nm];
+    const cur = { escucha: "escucha", eco: "escucha", num: "escucha", spell: "escucha", leer: view.mode === "read" ? "frases" : "escucha", como: "frases", ajustes: "hoy", mision: "charla", gen: "charla", repaso: "charla", cuaderno: "charla", stress: "sonidos", entona: "sonidos", cs: "sonidos", twist: "sonidos", camino: "sonidos", decir: "charla", hoy: "hoy", session: "hoy", progreso: "hoy", pares: "sonidos", sonidos: "sonidos", guia: "sonidos", drill: "sonidos", wdrill: "sonidos", oido: "sonidos", dificiles: "sonidos", diag: "charla", frases: "frases", serie: "frases", repeti: "escucha", habla: "charla", charla: "charla", conv: "charla", ia: "charla", iachat: "charla" }[nm];
     $("#tabs").innerHTML = TABS.map(([id, l, ic]) => `<button class="tab" data-tab="${id}" ${cur === id ? 'aria-current="page"' : ""}>${ic}<span>${l}</span></button>`).join("");
     $$("[data-tab]").forEach((b) => (b.onclick = () => go({ name: b.getAttribute("data-tab") })));
   }
@@ -507,17 +513,18 @@
   function render() {
     runCleanups();
     renderTabs();
-    const f = { hoy: vHoy, session: vSession, progreso: vProgreso, pares: vSonidos, sonidos: vSonidos, guia: vGuia, wdrill: vWdrill, drill: vDrill, frases: vFrases, serie: vSerie, repeti: vRepeti, habla: vHabla, charla: vCharla, conv: vConv, ia: vIA, iachat: vIAChat, diag: vDiag, oido: vOido, decir: vDecir, dificiles: vDificiles, mision: vMision, gen: vGen, repaso: vRepaso, cuaderno: vCuaderno, stress: vStress, entona: vEntona, cs: vCS, twist: vTwist, camino: vCamino }[view.name] || vHoy;
+    const f = { hoy: vHoy, session: vSession, progreso: vProgreso, pares: vSonidos, sonidos: vSonidos, guia: vGuia, wdrill: vWdrill, drill: vDrill, frases: vFrases, serie: vSerie, repeti: vRepeti, habla: vHabla, charla: vCharla, conv: vConv, ia: vIA, iachat: vIAChat, diag: vDiag, oido: vOido, decir: vDecir, dificiles: vDificiles, mision: vMision, gen: vGen, repaso: vRepaso, cuaderno: vCuaderno, stress: vStress, entona: vEntona, cs: vCS, twist: vTwist, camino: vCamino, escucha: vEscucha, eco: vEco, num: vNum, spell: vSpell, leer: vLeer, como: vComo, ajustes: vAjustes }[view.name] || vHoy;
     f();
     bindCommon(app);
     bindEngineButtons();
+    wakeSync();
   }
   function bindEngineButtons() {
     $$("[data-act=engine]").forEach((b) => (b.onclick = () => { Eng.start(); }));
     $$("[data-act=engine-fast]").forEach((b) => (b.onclick = () => { ST.settings.model = "whisper-tiny"; save(); Eng.start(); }));
   }
   Eng.sub(() => { const c = $("#engcard"); if (c) { const h = engineCard(); if (h) { c.outerHTML = h; bindEngineButtons(); } else c.remove(); } });
-  const header = (title, eyebrow, back) => `<header class="top">${back ? `<button class="iconbtn" data-back aria-label="Volver">${I.back}</button>` : ""}<div class="grow">${eyebrow ? `<p class="eyebrow">${esc(eyebrow)}</p>` : ""}<h1 style="${back ? "font-size:24px" : ""}">${esc(title)}</h1></div>${view.name === "hoy" ? `<button class="iconbtn" data-go="progreso" aria-label="Progreso y ajustes">${I.gear}</button>` : ""}</header>`;
+  const header = (title, eyebrow, back) => `<header class="top">${back ? `<button class="iconbtn" data-back aria-label="Volver">${I.back}</button>` : ""}<div class="grow">${eyebrow ? `<p class="eyebrow">${esc(eyebrow)}</p>` : ""}<h1 style="${back ? "font-size:24px" : ""}">${esc(title)}</h1></div>${view.name === "hoy" ? `<button class="iconbtn" data-go="progreso" aria-label="Progreso">${I.chart}</button><button class="iconbtn" data-go="ajustes" aria-label="Ajustes">${I.gear}</button>` : ""}</header>`;
   function wireNav(backTo) {
     $$("[data-back]").forEach((b) => (b.onclick = () => go(backTo || { name: "hoy" })));
     $$("[data-go]").forEach((b) => (b.onclick = () => go({ name: b.getAttribute("data-go") })));
@@ -527,35 +534,6 @@
   function weakest(n) {
     return D.CONTRASTS.map((c) => ({ c, a: acc(c.id) })).sort((x, y) => (x.a == null ? 60 : x.a) - (y.a == null ? 60 : y.a)).slice(0, n).map((x) => x.c);
   }
-  function vHoy() {
-    const s = streak(), todayN = ST.days[dkey(new Date())] || 0;
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-    const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
-    const weak = weakest(3);
-    app.innerHTML = `<div class="screen stack">${header("Voz", "Tu laboratorio de pronunciación")}
-      <section class="card" style="background:var(--accent);border-color:var(--accent);color:var(--on-accent)">
-        <div class="row" style="justify-content:space-between"><span class="pill" style="background:rgba(255,255,255,.18);color:inherit">${I.flame} ${s} ${s === 1 ? "día" : "días"} seguidos</span><span class="small" style="opacity:.85">${todayN} ejercicios hoy</span></div>
-        <h2 style="color:inherit">Sesión de 5 minutos</h2>
-        <p style="opacity:.9">6 pares de sonidos, 2 frases y una repetición, elegidos según lo que más te cuesta.</p>
-        <button class="btn" style="background:var(--card);color:var(--accent);border-color:transparent" data-act="session">${I.play} Empezar</button>
-      </section>
-      ${engineCard()}
-      ${bookDue().length ? `<section class="card repcard"><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="badge spark">${I.book}</span><div style="min-width:0"><p class="eyebrow">Repaso de hoy</p><h3>${bookDue().length} ${bookDue().length === 1 ? "frase" : "frases"} de tu cuaderno</h3><p class="small muted">Tus correcciones y expresiones, antes de que se te olviden.</p></div></div><button class="btn primary" data-act="rep">${I.play} Repasar</button></section>` : ""}
-      ${pathCardHTML()}
-      ${(() => { const sc = CV.SCENES[new Date().getDate() % CV.SCENES.length]; return `<section class="card convday"><div class="row" style="gap:12px;flex-wrap:nowrap">${avatar(sc.who.name)}<div style="min-width:0"><p class="eyebrow">Charla del día</p><h3>${esc(sc.title)}</h3><p class="small muted">${esc(sc.who.name)} · ${esc(sc.sub)}</p></div></div><button class="btn" data-conv="${sc.id}">${I.chat} Charlar</button></section>`; })()}
-      <section class="stack"><h3>Para trabajar</h3><div class="list">${weak.map((c) => { const a = acc(c.id); return `<button class="item" data-drill="${c.id}"><span class="badge">${esc(SND.GUIDES[c.id] ? badgeOf(c.id) : c.ex.split(" · ")[0].slice(0, 4))}</span><span style="min-width:0"><span class="t">${esc(c.name)}</span><br><span class="s">${esc(c.ex)}</span></span>${a == null ? '<span class="pill">Nuevo</span>' : `<span class="pill ${a >= 75 ? "good" : a >= 50 ? "mid" : "bad"}">${a}%</span>`}</button>`; }).join("")}</div></section>
-      ${!standalone && !ST.tipSeen ? `<section class="card flat" id="installtip"><h3>Tenela como app</h3><p class="small muted">${ios ? "En Safari tocá Compartir y después «Agregar a pantalla de inicio»." : "En el menú del navegador elegí «Instalar app» o «Agregar a la pantalla principal»."} Se abre a pantalla completa y funciona sin internet.</p><button class="btn sm ghost" data-act="tipok">Entendido</button></section>` : ""}
-      <p class="tiny privacy">${I.shield}<span>Tu voz se analiza en el teléfono. No se graba en ningún servidor.</span></p>
-    </div>`;
-    wireNav();
-    $("[data-act=session]").onclick = () => startSession();
-    bindPath(app);
-    { const rb = $("[data-act=rep]"); if (rb) rb.onclick = () => go({ name: "repaso", fresh: true }); }
-    $$("[data-drill]").forEach((b) => (b.onclick = () => go(SND.GUIDES[b.getAttribute("data-drill")] ? { name: "guia", id: b.getAttribute("data-drill") } : { name: "drill", id: b.getAttribute("data-drill") })));
-    $$("[data-conv]").forEach((b) => (b.onclick = () => go({ name: "conv", id: b.getAttribute("data-conv") })));
-    const t = $("[data-act=tipok]"); if (t) t.onclick = () => { ST.tipSeen = true; save(); $("#installtip").remove(); };
-  }
-
   /* ---------- SESIÓN GUIADA ---------- */
   let SES = null;
   function startSession() {
@@ -654,13 +632,6 @@
   }
 
   /* ---------- FRASES ---------- */
-  function vFrases() {
-    app.innerHTML = `<div class="screen stack">${header("Frases", "Leé en voz alta")}
-      <p class="muted">Cada palabra sale en verde, ámbar o rojo, y si alguna sonó como otra palabra te lo marca con el sonido que hay que corregir.</p>
-      <div class="list">${D.SERIES.map((s, i) => { const st = ST.series[s.id]; return `<button class="item" data-serie="${s.id}"><span class="badge">P${i + 1}</span><span style="min-width:0"><span class="t">${esc(s.title)}</span><br><span class="s">${esc(s.sound)}</span></span>${st ? `<span class="pill ${st.best >= 70 ? "good" : st.best >= 40 ? "mid" : "bad"}">${st.best}</span>` : '<span class="pill">Nueva</span>'}</button>`; }).join("")}</div></div>`;
-    wireNav();
-    $$("[data-serie]").forEach((b) => (b.onclick = () => go({ name: "serie", id: b.getAttribute("data-serie"), i: 0 })));
-  }
   function vSerie() {
     const s = D.SERIES.find((x) => x.id === view.id), i = view.i || 0, text = s.s[i];
     app.innerHTML = `<div class="screen stack">${header(s.title, "Frase " + (i + 1) + " de " + s.s.length, true)}${engineCard()}
@@ -681,12 +652,12 @@
   function vRepeti() {
     if (view.text == null) view.text = pick(D.SHADOW);
     const text = view.text;
-    app.innerHTML = `<div class="screen stack">${header("Repetí", "Escuchá y repetí")}${engineCard()}
+    app.innerHTML = `<div class="screen stack">${header("Repetí", "Escuchá y repetí", true)}${engineCard()}
       <section class="card"><p class="hint">Escuchá la frase sin leerla y repetila con la misma música. El texto aparece después.</p>
       <div class="row" style="justify-content:center"><button class="btn primary" data-say="${esc(text)}">${I.speaker} Escuchar</button><button class="btn" data-say="${esc(text)}" data-slow>Lento</button></div>
       ${stageHTML("Tocá y repetí")}</section>
       <section class="card" id="resultcard" hidden><div class="stack" id="result"></div><button class="btn primary" id="nextbtn">Otra frase ${I.next}</button></section></div>`;
-    wireNav();
+    wireNav(view.from || { name: "escucha" });
     $("#nextbtn").onclick = () => { view.text = pick(D.SHADOW.filter((x) => x !== text)); TTS.say(view.text); render(); window.scrollTo(0, 0); };
     bindStage("shadow", async (audio) => {
       const r = await analyzeSentence(audio, text);
@@ -723,50 +694,6 @@
       };
       const card = $("#resultcard"); card.hidden = false; bindCommon(card); card.scrollIntoView({ behavior: "smooth", block: "start" });
     }, "Tocá y hablá. Tocá de nuevo para terminar.");
-  }
-
-  /* ---------- PROGRESO Y AJUSTES ---------- */
-  function vProgreso() {
-    const days = []; const d = new Date(); d.setDate(d.getDate() - 27);
-    for (let i = 0; i < 28; i++) { days.push(!!ST.days[dkey(d)]); d.setDate(d.getDate() + 1); }
-    const rows = D.CONTRASTS.map((c) => ({ c, a: acc(c.id), n: (ST.contrasts[c.id] || {}).n || 0 }));
-    const total = ST.hist.length;
-    app.innerHTML = `<div class="screen stack">${header("Progreso", "Tus sonidos", true)}
-      <section class="card"><div class="stats"><div class="stat"><b>${streak()}</b><span>días seguidos</span></div><div class="stat"><b>${Object.keys(ST.days).length}</b><span>días practicados</span></div><div class="stat"><b>${total}</b><span>ejercicios</span></div></div>
-        <p class="tiny">Últimas 4 semanas</p><div class="cal">${days.map((x) => `<i class="${x ? "on" : ""}"></i>`).join("")}</div></section>
-      <section class="card"><h3>Precisión por sonido</h3><div class="bars">${rows.map((r) => `<div class="bar"><div class="stack" style="gap:4px"><div class="lbl"><span>${esc(r.c.name)}</span><span class="muted">${r.c.ex}</span></div><div class="meter"><i style="width:${r.a == null ? 0 : r.a}%;background:${r.a == null ? "var(--line)" : r.a >= 75 ? "var(--good)" : r.a >= 50 ? "var(--mid)" : "var(--bad)"}"></i></div></div><b style="text-align:right;font-variant-numeric:tabular-nums">${r.a == null ? "–" : r.a + "%"}</b></div>`).join("")}</div>
-        <p class="tiny">Según tus últimos 20 intentos de cada sonido, en pares y frases.</p></section>
-      <section class="card"><h3>Reconocedor</h3>
-        <div class="seg" role="group" aria-label="Reconocedor">${Object.keys(MODELS).map((k) => `<button data-model="${k}" aria-pressed="${ST.settings.model === k}">${MODELS[k].name}</button>`).join("")}</div>
-        <p class="small muted">${esc(MODELS[ST.settings.model].desc)} Ocupa unos ${MODELS[ST.settings.model].mb} MB.</p>
-        <h3>Voz modelo</h3>
-        <div class="seg" role="group" aria-label="Acento">${[["US", "Estadounidense"], ["UK", "Británica"]].map(([k, l]) => `<button data-accent="${k}" aria-pressed="${ST.settings.accent === k}">${l}</button>`).join("")}</div>
-        <div class="seg" role="group" aria-label="Velocidad">${[[0.75, "Pausada"], [0.9, "Normal"]].map(([k, l]) => `<button data-rate="${k}" aria-pressed="${ST.settings.rate === k}">${l}</button>`).join("")}</div>
-        <button class="btn sm" data-say="This is how the model voice sounds.">${I.speaker} Probar voz</button></section>
-      <section class="card"><h3>Charlas</h3>
-        <div class="seg" role="group" aria-label="Texto de la otra persona"><button data-showtext="1" aria-pressed="${ST.settings.showText !== false}">Ver el texto</button><button data-showtext="0" aria-pressed="${ST.settings.showText === false}">Solo escuchar</button></div>
-        <p class="small muted">Con «Solo escuchar» el texto aparece cuando lo tocás: entrena el oído.</p>
-        <h3>Charla libre con Claude</h3>
-        ${aiKey() ? `<p class="small muted">Clave guardada en este teléfono, termina en «${esc(aiKey().slice(-4))}».</p>
-          <div class="seg" role="group" aria-label="Modelo">${Object.keys(AI_MODELS).map((k) => `<button data-aimodel="${k}" aria-pressed="${(ST.settings.aiModel || "fast") === k}">${AI_MODELS[k].name}</button>`).join("")}</div>
-          <p class="small muted">«Rápido» contesta antes. «Mejor» corrige con más detalle y cuesta un poco más.</p>
-          <button class="btn sm" data-act="delkey">${I.close} Borrar la clave</button>` : `<p class="small muted">Sin clave. Se activa desde Charlá.</p><button class="btn sm" data-go="ia">${I.key} Configurar</button>`}
-      </section>
-      <section class="card flat"><h3>Borrar progreso</h3><p class="small muted">Borra rachas, puntajes e historial de este teléfono.</p><button class="btn sm" data-act="reset">Borrar todo</button></section>
-      <p class="tiny">Voz · Ruta de inglés. El reconocimiento usa Whisper de OpenAI corriendo en tu teléfono.</p></div>`;
-    wireNav();
-    $$("[data-model]").forEach((b) => (b.onclick = () => { ST.settings.model = b.getAttribute("data-model"); save(); if (Eng.w) { Eng.w.terminate(); Eng.w = null; } Eng.status = "idle"; Eng.ready = null; render(); Eng.cached().then((c) => { if (c) Eng.start(); }); }));
-    $$("[data-accent]").forEach((b) => (b.onclick = () => { ST.settings.accent = b.getAttribute("data-accent"); save(); render(); }));
-    $$("[data-rate]").forEach((b) => (b.onclick = () => { ST.settings.rate = +b.getAttribute("data-rate"); save(); render(); }));
-    $$("[data-showtext]").forEach((b) => (b.onclick = () => { ST.settings.showText = b.getAttribute("data-showtext") === "1"; save(); render(); }));
-    $$("[data-aimodel]").forEach((b) => (b.onclick = () => { ST.settings.aiModel = b.getAttribute("data-aimodel"); save(); render(); }));
-    const dk = $("[data-act=delkey]"); if (dk) dk.onclick = () => { try { localStorage.removeItem(AIK); } catch (e) {} AI = null; toast("Clave borrada."); render(); };
-    const rb = $("[data-act=reset]");
-    rb.onclick = () => {
-      if (rb.dataset.armed) { const keep = ST.settings; ST = JSON.parse(JSON.stringify(DEF)); ST.settings = keep; save(); toast("Progreso borrado."); render(); return; }
-      rb.dataset.armed = "1"; rb.textContent = "Tocá de nuevo para confirmar"; rb.classList.add("primary");
-      setTimeout(() => { if (rb.isConnected) { delete rb.dataset.armed; rb.textContent = "Borrar todo"; rb.classList.remove("primary"); } }, 4000);
-    };
   }
 
   /* ---------- BOCA: guías, palabra en cámara lenta, espejo ---------- */
@@ -1129,7 +1056,7 @@
   }
   function dockIntro() {
     const sc = CONV.sc;
-    $("#dock").innerHTML = `<p class="small">${esc(sc.intro)}</p>${sc.listen ? `<p class="listenfor">${I.ear} <span><b>Charla de escucha.</b> El texto aparece oculto: escuchá primero. Si no entendés, tocá «Lento» o tocá el texto para verlo (cuenta como ayuda). Antes de cada parte te digo qué dato prestar atención.</span></p>` : ""}${ST.goal ? `<p class="goal">${I.bulb} <span><b>Tu objetivo en esta charla:</b> ${esc(ST.goal.text)}</span></p>` : ""}<p class="tiny">Escuchá a ${esc(sc.who.name)} y respondé con el micrófono. Si no entendés, podés decir «Sorry, can you repeat?».</p><button class="btn primary" data-act="go">${I.play} Empezar la charla</button>`;
+    $("#dock").innerHTML = `<p class="small">${esc(sc.intro)}</p>${sc.listen ? `<p class="listenfor">${I.ear} <span><b>Charla de escucha.</b> El texto aparece oculto: escuchá primero. Si no entendés, tocá «Lento» o tocá el texto para verlo (cuenta como ayuda). Antes de cada parte te digo qué dato prestar atención.</span></p>` : ""}${ST.goal ? `<p class="goal">${I.bulb} <span><b>Tu objetivo en esta charla:</b> ${esc(ST.goal.text)}</span></p>` : ""}<p class="tiny">Escuchá a ${esc(sc.who.name)} y respondé con el micrófono. Si no entendés, podés decir «Sorry, can you repeat?».</p><div class="row hfrow">${hfChip()}<span class="tiny grow">El micrófono se abre solo cuando te toca.</span></div><button class="btn primary" data-act="go">${I.play} Empezar la charla</button>`;
     if (!sc.listen) {
       const ph = Object.keys(sc.turns).map((k) => sc.turns[k]).filter((t) => !t.end && t.model && t.model.length).slice(0, 5).map((t) => t.model[0]);
       const goBtn = $("[data-act=go]");
@@ -1158,6 +1085,7 @@
     const sk = $("[data-act=skip]"); if (sk) sk.onclick = () => { CONV.scores.push(0); CONV.turns.push({ key: CONV.turn, you: t.you, skipped: true, model: t.model || [] }); partnerTurn(t.next, "No worries."); };
     bindCommon(d);
     bindStage("conv", convAudio, "Tocá y respondé");
+    autoMic(() => CONV && view.name === "conv" && !CONV.done);
   }
   async function partnerTurn(id, pre) {
     const my = CONV; if (!my) return;
@@ -1335,7 +1263,7 @@
       flu: { key: "flu", title: "Más fluidez", goal: "hablar sin cortarte, ganando tiempo con «Well…»", text: `${wpm ? `Hablaste a ${wpm} palabras por minuto` : "Hablaste poco"}${pz >= 0.8 ? ` y hiciste ${m.pz} pausas largas por respuesta` : ""}. Para no quedarte en silencio, usá frases para ganar tiempo: «Well…», «Let me think…», «That's a good question». Repetí frases en voz alta para soltar el ritmo.`, act: `<button class="btn sm" data-go="repeti">${I.repeat} Practicar en Repetí</button>` },
       gram: { key: "gram", title: "Gramática", goal: (my.fixes[0] ? `decir bien «${my.fixes[0].to}»` : "cuidar la gramática"), text: my.fixes.length ? "Estos errores aparecieron en la charla. Decí la versión correcta en voz alta tres veces." : "No apareció ningún error típico, pero el reconocedor a veces corrige solo. Para una revisión a fondo, llevá la charla a Claude.", fixes: my.fixes.slice(0, 3) },
       pron: { key: "pron", title: "Pronunciación", goal: guides[0] ? `cuidar el sonido de ${SND.GUIDES[guides[0]].title}` : "pronunciar claro cada palabra", text: lowW.length ? `Al reconocedor le costó entender: ${lowW.slice(0, 6).join(", ")}. Tocá cada palabra para ver la boca en cámara lenta${guides.length ? " y practicá el sonido que más se repite" : ""}.` : "Tus palabras se entendieron bien. Seguí cuidando los finales de palabra.", words: lowW, guides: guides.slice(0, 2) },
-      compr: { key: "compr", title: "Comprensión", goal: "entender a la primera, sin pistas", text: `${m.retries ? `En ${m.retries} ${m.retries === 1 ? "pregunta" : "preguntas"} necesitaste más de un intento` : "Respondiste casi todo a la primera"}${m.helps ? ` y usaste pistas en ${m.helps}` : ""}${m.reveals ? `; destapaste el texto ${m.reveals} ${m.reveals === 1 ? "vez" : "veces"}` : ""}. Entrená el oído y probá la próxima charla con «Solo escuchar» (en Progreso). Si no entendés, pedí: «Sorry, could you say that again?».`, act: `<button class="btn sm" data-oido="mix">${I.ear} Entrenar el oído</button>` }
+      compr: { key: "compr", title: "Comprensión", goal: "entender a la primera, sin pistas", text: `${m.retries ? `En ${m.retries} ${m.retries === 1 ? "pregunta" : "preguntas"} necesitaste más de un intento` : "Respondiste casi todo a la primera"}${m.helps ? ` y usaste pistas en ${m.helps}` : ""}${m.reveals ? `; destapaste el texto ${m.reveals} ${m.reveals === 1 ? "vez" : "veces"}` : ""}. Entrená el oído y probá la próxima charla con «Solo escuchar» (en Ajustes). Si no entendés, pedí: «Sorry, could you say that again?».`, act: `<button class="btn sm" data-oido="mix">${I.ear} Entrenar el oído</button>` }
     };
     let focus = DIMS.map(([k]) => k).filter((k) => dims[k] < 80).sort((a, b) => dims[a] - dims[b]).slice(0, 3).map((k) => F[k]);
     if (!focus.length) focus = [{ key: "des", title: "Subí la dificultad", goal: "probar una charla de nivel B1", text: "Esta charla te quedó cómoda. Probá una de nivel B1 o la charla libre con Claude." }];
@@ -1480,7 +1408,7 @@
     $$("[data-pickw]").forEach((b) => (b.onclick = () => {
       if (R.picked != null) return;
       const ok = b.getAttribute("data-pickw") === it.target; R.picked = ok; R.res[R.i] = ok;
-      ST.ear = ST.ear || {}; const st = ST.ear[it.id] || (ST.ear[it.id] = { n: 0, ok: 0, recent: [] }); st.n++; if (ok) st.ok++; st.recent.push(ok ? 1 : 0); st.recent = st.recent.slice(-20); markDay(); save();
+      ST.ear = ST.ear || {}; const st = ST.ear[it.id] || (ST.ear[it.id] = { n: 0, ok: 0, recent: [] }); st.n++; if (ok) st.ok++; st.recent.push(ok ? 1 : 0); st.recent = st.recent.slice(-20); markDay("ear"); save();
       $$("[data-pickw]").forEach((x) => { x.disabled = true; x.classList.add(x.getAttribute("data-pickw") === it.target ? "right" : x === b ? "wrong" : "off"); });
       Mic.chime(ok);
       const res = $("#earres"); res.hidden = false;
@@ -1587,7 +1515,7 @@
       c.n = (c.n || 0) + 1;
       if (pass) { c.lv = Math.min(BOOK_INT.length, (c.lv || 0) + 1); c.due = Date.now() + BOOK_INT[c.lv - 1] * DAYMS; }
       else { c.lv = Math.max(0, (c.lv || 0) - 1); c.due = Date.now() + 0.5 * DAYMS; }
-      R.res[R.i] = { c, ok: pass }; R.i++; R.peek = false; R.last = null; markDay(); save(); render(); window.scrollTo(0, 0);
+      R.res[R.i] = { c, ok: pass }; R.i++; R.peek = false; R.last = null; markDay("rep"); if (!bookDue().length) today().rep = 1; save(); render(); window.scrollTo(0, 0);
     };
     $("#nextbtn").onclick = finish;
     bindStage("sentence", async (audio) => {
@@ -1664,7 +1592,7 @@
     const my = MIS, d = $("#dock");
     d.innerHTML = `<p class="small">${esc(my.m.intro)}</p><p class="eyebrow">Tu misión</p>${goalsHTML(my, false)}
       <details class="prep"><summary>${I.bulb} Cómo se pregunta en inglés</summary><p class="small muted">La pregunta invierte el orden («Is it included?», «Can I pay?») y con otros verbos usa do o does («How much does it cost?»).</p>${PL.QHELP.map((k) => `<div class="keyrow"><button class="mini" data-say="${esc(k.en)}" aria-label="Escuchar">${I.speaker}</button><span><b>${esc(k.en)}</b><span class="kes">${esc(k.es)}</span></span></div>`).join("")}</details>
-      <button class="btn primary" data-act="go">${I.play} Empezar</button>`;
+      <div class="row hfrow">${hfChip()}<span class="tiny grow">El micrófono se abre solo cuando te toca.</span></div><button class="btn primary" data-act="go">${I.play} Empezar</button>`;
     bindCommon(d);
     $("[data-act=go]").onclick = async () => { my.started = true; Eng.start(); await misSay(my.m.open, my.m.openEs); };
   }
@@ -1686,6 +1614,7 @@
     $$("[data-gex]").forEach((b) => (b.onclick = () => showEx(b.getAttribute("data-gex"))));
     if (my.attempt >= 2) { const p = my.m.goals.find((x) => !my.done[x.id]); if (p) showEx(p.id); }
     bindStage("conv", misAudio, "Tocá y preguntá");
+    autoMic(() => MIS && view.name === "mision" && !MIS.finished);
   }
   async function misAudio(audio) {
     const my = MIS;
@@ -1945,7 +1874,7 @@
     }
     if (kind === "cs") { const L = PL.CS.find((x) => x.id === id); if (!L) return null; const d = csDone(id); return { title: L.title, sub: L.sub, done: d >= 2, started: !!(ST.seenCs && ST.seenCs[id]), go: { name: "cs", id }, need: "Decí bien dos frases" }; }
     if (kind === "stress") { const a = stressAcc(), n = (ST.stress && ST.stress.n) || 0; return { title: "Acento de palabra", sub: "HOtel o hoTEL", done: n >= 10 && a >= 70, started: n > 0, go: { name: "stress" }, need: "Una ronda con 70 % o más" }; }
-    if (kind === "into") { const G = PL.INTO.find((x) => x.id === id); if (!G) return null; const s = intoStat(id); return { title: "Entonación: " + G.name.toLowerCase(), sub: G.pat === "rise" ? "La voz sube al final" : "La voz baja al final", done: s.ok >= 4, started: s.n > 0, go: { name: "entona", g: id, i: 0 }, need: "Cuatro frases con la melodía correcta" }; }
+    if (kind === "into") { const G = PL.INTO.find((x) => x.id === id); if (!G) return null; const s = intoStat(id); return { title: G.name, sub: "Entonación · " + (G.pat === "rise" ? "la voz sube al final" : "la voz baja al final"), done: s.ok >= 4, started: s.n > 0, go: { name: "entona", g: id, i: 0 }, need: "Cuatro frases con la melodía correcta" }; }
     return null;
   }
   function pathState() {
@@ -1975,7 +1904,7 @@
   /* ---- charla libre con Claude ---- */
   const AIK = "voz-ai-key";
   const aiKey = () => { try { return localStorage.getItem(AIK) || ""; } catch (e) { return ""; } };
-  const AI_MODELS = { fast: { id: "claude-haiku-4-5-20251001", name: "Rápido" }, best: { id: "claude-sonnet-5-5", name: "Mejor" } };
+  const AI_MODELS = { fast: { id: "claude-haiku-5-5", name: "Rápido" }, best: { id: "claude-sonnet-5-5", name: "Mejor" } };
   const aiModel = () => (AI_MODELS[ST.settings.aiModel] || AI_MODELS.fast).id;
   let AI = null;
   function vIA() {
@@ -2139,11 +2068,749 @@
     $("[data-act=topics]").onclick = () => go({ name: "ia", topic: AI.topic });
   }
 
+  /* =====================================================================
+     VOZ 3: plan del día, puntos, medallas y ajustes, más cinco herramientas:
+     ¿Cómo se dice?, Eco, Números, Deletreo y Textos para escuchar y leer.
+     ===================================================================== */
+  const P3 = window.VOZ_P3 || { PHRASES: [], READ: [], LETTERS: {}, LGROUPS: [], CONFUSE: {}, SPELLW: [], CODES: [], EMAILS: [], MISSIONS: [] };
+  if (P3.MISSIONS.length && !PL.MISSIONS.some((m) => m.id === P3.MISSIONS[0].id)) PL.MISSIONS = PL.MISSIONS.concat(P3.MISSIONS);
+  const tl = (attr, ic, t, sub) => `<button class="tool" ${attr}><span class="ticon">${ic}</span><b>${t}</b><span class="small muted">${sub}</span></button>`;
+  const pctOf = (a, b) => (b ? Math.round((100 * a) / b) : null);
+
+  /* ---------- puntos, niveles y meta del día ---------- */
+  const XPK = { pair: 2, word: 2, sent: 4, shadow: 4, read: 3, free: 8, conv: 25, ai: 20, eco: 4, num: 1, spell: 1, leer: 6 };
+  const CATK = { pair: "pron", word: "pron", sent: "pron", shadow: "pron", read: "pron", free: "conv", conv: "conv", ai: "conv", eco: "ear", num: "ear", spell: "ear", leer: "ear" };
+  const xpNeed = (n) => 25 * n * (n - 1);
+  function lvlOf(xp) { let n = 1; while (xpNeed(n + 1) <= xp) n++; const a = xpNeed(n), b = xpNeed(n + 1); return { n, a, b, pct: Math.round((100 * (xp - a)) / (b - a)) }; }
+  function today() { const k = dkey(new Date()); if (!ST.today || ST.today.d !== k) ST.today = { d: k, pron: 0, ear: 0, conv: 0, rep: 0 }; return ST.today; }
+  const goalN = () => ST.settings.goal || 20;
+  function bestStreak() {
+    let best = 0, cur = 0, prev = null;
+    Object.keys(ST.days).sort().forEach((k) => { const d = new Date(k + "T12:00:00"); cur = prev && Math.round((d - prev) / DAYMS) === 1 ? cur + 1 : 1; best = Math.max(best, cur); prev = d; });
+    return best;
+  }
+  const convTotal = () => Object.values(ST.convs || {}).reduce((a, c) => a + (c.n || 0), 0);
+  const misCount = () => Object.keys(ST.convs || {}).filter((k) => /^m_/.test(k)).length;
+  function unitsDone() { const P = pathState(); return PL.PATH.filter((u, ui) => { const s = P.all.filter((x) => x.ui === ui); return s.length && s.every((x) => x.done); }).length; }
+  const earN = () => Object.values(ST.ear || {}).reduce((a, s) => a + (s.n || 0), 0);
+  const MEDALS = [
+    ["first", "Primera charla", "Terminaste tu primera charla", () => convTotal() >= 1, "chat"],
+    ["conv10", "Conversador", "Diez charlas terminadas", () => convTotal() >= 10, "chat"],
+    ["conv50", "Charlatán", "Cincuenta charlas terminadas", () => convTotal() >= 50, "chat"],
+    ["mis5", "Detective", "Cinco misiones distintas", () => misCount() >= 5, "route"],
+    ["st3", "Constancia", "Tres días seguidos", () => bestStreak() >= 3, "flame"],
+    ["st7", "Semana completa", "Siete días seguidos", () => bestStreak() >= 7, "flame"],
+    ["st30", "Imparable", "Treinta días seguidos", () => bestStreak() >= 30, "flame"],
+    ["xp1k", "Mil puntos", "Sumaste 1.000 puntos", () => (ST.xp || 0) >= 1000, "spark"],
+    ["xp5k", "Cinco mil", "Sumaste 5.000 puntos", () => (ST.xp || 0) >= 5000, "spark"],
+    ["unit", "Primera unidad", "Completaste una unidad del camino", () => unitsDone() >= 1, "mouth"],
+    ["path", "Camino completo", "Los 31 pasos de pronunciación", () => { const P = pathState(); return P.all.length > 0 && P.done === P.all.length; }, "mouth"],
+    ["ear", "Oído fino", "80 % de aciertos con 30 respuestas", () => earN() >= 30 && earAccAll() >= 80, "ear"],
+    ["book", "Memoria", "25 frases del cuaderno aprendidas", () => (ST.book || []).filter((c) => c.lv >= 3).length >= 25, "book"],
+    ["eco", "Eco perfecto", "Llegaste al nivel 4 de Eco", () => ((ST.eco && ST.eco.max) || 1) >= 4, "repeat"],
+    ["num", "Calculadora", "50 números bien entendidos", () => ((ST.num && ST.num.ok) || 0) >= 50, "target"],
+    ["spell", "Letra por letra", "30 deletreos bien entendidos", () => ((ST.spell && ST.spell.ok) || 0) >= 30, "text"],
+    ["read", "Buen oyente", "Cinco textos con todo bien", () => Object.values(ST.leer || {}).filter((x) => x.q === 100).length >= 5, "ear"],
+    ["como", "Traductor", "Veinte frases del castellano practicadas", () => Object.keys((ST.como && ST.como.all) || {}).length >= 20, "chat"]
+  ];
+  function medalCheck(quiet) {
+    let got; try { got = MEDALS.filter((m) => m[3]()).map((m) => m[0]); } catch (e) { return; }
+    if (!ST.medals) { ST.medals = got; return; }
+    const fresh = got.filter((id) => !ST.medals.includes(id));
+    if (!fresh.length) return;
+    ST.medals = ST.medals.concat(fresh);
+    if (!quiet) { const m = MEDALS.find((x) => x[0] === fresh[0]); setTimeout(() => toast("Nueva medalla · " + m[1]), 1200); }
+  }
+  if (ST.xp == null) {
+    const ex = Object.values(ST.days).reduce((a, b) => a + b, 0);
+    ST.xp = ex * 2 + convTotal() * 25 + (ST.hist || []).reduce((a, h) => a + (XPK[h.k] || 0), 0);
+    save();
+  }
+  medalCheck(true);
+
+  /* ---------- HOY ---------- */
+  const hello = () => { const h = new Date().getHours(); return h < 6 ? "Buenas noches" : h < 13 ? "Buen día" : h < 20 ? "Buenas tardes" : "Buenas noches"; };
+  const fecha = () => { try { return new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }); } catch (e) { return ""; } };
+  function ringSVG(p, label) {
+    const r = 30, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p));
+    return `<svg class="ring" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="${r}" class="rbg"/>${f > 0 ? `<circle cx="36" cy="36" r="${r}" class="rfg" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 36 36)"/>` : ""}<text x="36" y="${label.length > 4 ? 40 : 42}" text-anchor="middle" class="rtxt${label.length > 4 ? " sm" : ""}">${label}</text></svg>`;
+  }
+  function weekSVG() {
+    const d = new Date(); d.setDate(d.getDate() - 6); const vals = [];
+    for (let i = 0; i < 7; i++) { vals.push({ n: ST.days[dkey(d)] || 0, l: "DLMMJVS"[d.getDay()], t: i === 6 }); d.setDate(d.getDate() + 1); }
+    const g = goalN(), mx = Math.max(g, ...vals.map((v) => v.n)), W = 300, H = 84, bw = 28, gap = (W - 7 * bw) / 6, gy = (H - (g / mx) * (H - 6)).toFixed(1);
+    return `<svg class="week" viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="Ejercicios de los últimos siete días"><line x1="0" x2="${W}" y1="${gy}" y2="${gy}" class="wgoal"/>${vals.map((v, i) => { const h = v.n ? Math.max(6, (v.n / mx) * (H - 6)) : 4, x = i * (bw + gap); return `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="7" class="${v.n >= g ? "wfull" : v.t ? "wtoday" : "wbar"}"/><text x="${(x + bw / 2).toFixed(1)}" y="${H + 16}" text-anchor="middle" class="wlbl${v.t ? " on" : ""}">${v.l}</text>`; }).join("")}</svg>`;
+  }
+  const LISTEN_TOOLS = [["eco", "Eco", "repetí de memoria"], ["num", "Números", "precios, horas y fechas"], ["leer", "Un texto", "escuchá y respondé"], ["spell", "Deletreo", "letras, nombres y mails"], ["oido", "Pares de sonidos", "ship o sheep"]];
+  const doyNow = () => Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / DAYMS);
+  function planConv(doy) {
+    const k = doy % 3;
+    if (k === 0 && PL.MISSIONS.length) { const ms = PL.MISSIONS, m = ms.find((x) => !(ST.convs || {})[x.id]) || ms[doy % ms.length]; return { label: "Misión · " + m.title, go: { name: "mision", id: m.id } }; }
+    if (k === 1 || !PL.KINDS.length) { const sc = CV.SCENES[new Date().getDate() % CV.SCENES.length]; return { label: "Charla · " + sc.title, go: { name: "conv", id: sc.id } }; }
+    const kd = PL.KINDS[doy % PL.KINDS.length], cx = kd.ctx[Math.floor(doy / PL.KINDS.length) % kd.ctx.length];
+    return { label: kd.name + " · " + cx.t, go: { name: "conv", id: "gen:" + kd.id + ":" + cx.id } };
+  }
+  function planItems() {
+    const t = today(), P = pathState(), due = bookDue().length, doy = doyNow(), lt = LISTEN_TOOLS[doy % LISTEN_TOOLS.length], cv = planConv(doy);
+    const items = [
+      { ic: I.mouth, t: "Pronunciación", s: P.next ? "Paso siguiente · " + P.next.title : "Repasá un sonido", n: t.pron, of: 10, go: P.next ? Object.assign({ from: { name: "hoy" } }, P.next.go) : { name: "sonidos" } },
+      { ic: I.ear, t: "Escucha", s: lt[1] + " · " + lt[2], n: t.ear, of: 5, go: lt[0] === "oido" ? { name: "oido", id: "mix", from: { name: "hoy" } } : { name: lt[0], from: { name: "hoy" } } },
+      { ic: I.chat, t: "Conversación", s: cv.label, n: t.conv, of: 1, go: cv.go }
+    ];
+    if (due || t.rep) items.push({ ic: I.book, t: "Repaso", s: due ? due + (due === 1 ? " frase de tu cuaderno" : " frases de tu cuaderno") : "Cuaderno al día", n: due ? 0 : 1, of: 1, go: { name: "repaso", fresh: true } });
+    return items;
+  }
+  function vHoy() {
+    const s = streak(), L = lvlOf(ST.xp || 0), g = goalN(), dn = ST.days[dkey(new Date())] || 0;
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
+    const items = planItems(), doneN = items.filter((x) => x.n >= x.of).length;
+    app.innerHTML = `<div class="screen stack">${header("Voz", hello() + " · " + fecha())}
+      <section class="card hero">
+        <div class="herotop">${ringSVG(dn / g, dn >= g ? "Meta" : dn + "/" + g)}
+          <div class="grow" style="min-width:0"><p class="herolv">Nivel ${L.n} <span>· ${(ST.xp || 0).toLocaleString("es-AR")} puntos</span></p>
+            <div class="xpbar" role="img" aria-label="${L.pct}% hacia el nivel ${L.n + 1}"><i style="width:${Math.max(3, L.pct)}%"></i></div>
+            <p class="small heroline">${dn >= g ? "Cumpliste la meta de hoy." : "Te faltan " + (g - dn) + (g - dn === 1 ? " ejercicio" : " ejercicios") + " para la meta de hoy."}</p></div>
+          <span class="flamepill" title="Días seguidos">${I.flame}<b>${s}</b></span></div>
+        <button class="btn herobtn" data-act="session">${I.play} Sesión de 5 minutos</button>
+      </section>
+      ${engineCard()}
+      <section class="card"><div class="row" style="justify-content:space-between"><h3>Plan de hoy</h3><span class="pill ${doneN === items.length ? "good" : "acc"}">${doneN} de ${items.length}</span></div>
+        <div class="plan">${items.map((x, i) => { const ok = x.n >= x.of; return `<button class="pitem${ok ? " ok" : ""}" data-plan="${i}"><span class="pic">${ok ? I.check : x.ic}</span><span class="grow" style="min-width:0"><b>${esc(x.t)}</b><span class="small muted">${esc(x.s)}</span></span><span class="pcount">${Math.min(x.n, x.of)}/${x.of}</span></button>`; }).join("")}</div></section>
+      <section class="stack"><h3>Herramientas</h3><div class="tools three">
+        ${tl('data-go="como"', I.chat, "¿Cómo se dice?", "Del castellano al inglés")}
+        ${tl('data-go="eco"', I.repeat, "Eco", "Escuchá y repetí")}
+        ${tl('data-go="num"', I.target, "Números", "Precios, horas, fechas")}
+        ${tl('data-go="leer"', I.book, "Textos", "Escuchá y respondé")}
+        ${tl('data-act="mis"', I.route, "Misiones", "Vos preguntás")}
+        ${tl('data-go="spell"', I.text, "Deletreo", "Letras y mails")}
+      </div></section>
+      <section class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3>Tu semana</h3><button class="btn sm ghost" style="flex:none" data-go="progreso">${I.chart} Progreso</button></div>${weekSVG()}<p class="tiny">La línea marca tu meta: ${g} ejercicios por día.</p></section>
+      ${!standalone && !ST.tipSeen ? `<section class="card flat" id="installtip"><h3>Tenela como app</h3><p class="small muted">${ios ? "En Safari tocá Compartir y después «Agregar a pantalla de inicio»." : "En el menú del navegador elegí «Instalar app» o «Agregar a la pantalla principal»."} Se abre a pantalla completa y funciona sin internet.</p><button class="btn sm ghost" data-act="tipok">Entendido</button></section>` : ""}
+      <p class="tiny privacy">${I.shield}<span>Tu voz se analiza en el teléfono. No se graba en ningún servidor.</span></p>
+    </div>`;
+    wireNav();
+    $("[data-act=session]").onclick = () => startSession();
+    $("[data-act=mis]").onclick = () => { convCat = "Misiones"; go({ name: "charla" }); };
+    $$("[data-plan]").forEach((b) => (b.onclick = () => go(items[+b.getAttribute("data-plan")].go)));
+    const t = $("[data-act=tipok]"); if (t) t.onclick = () => { ST.tipSeen = true; save(); $("#installtip").remove(); };
+  }
+
+  /* ---------- PROGRESO ---------- */
+  function guideM(id) {
+    const g = SND.GUIDES[id]; if (!g) return null;
+    const v = [earPairs(id) ? earAcc(id) : null, g.drill ? acc(g.drill) : null].filter((x) => x != null);
+    if (!v.length) return ST.seen && ST.seen[id] ? 0 : null;
+    return Math.round(v.reduce((a, b) => a + b, 0) / v.length);
+  }
+  const mCls = (a) => (a == null ? "nil" : a >= 75 ? "good" : a >= 50 ? "mid" : "bad");
+  function vProgreso() {
+    const L = lvlOf(ST.xp || 0), days = [], d = new Date(); d.setDate(d.getDate() - 27);
+    for (let i = 0; i < 28; i++) { days.push(ST.days[dkey(d)] || 0); d.setDate(d.getDate() + 1); }
+    const total = Object.values(ST.days).reduce((a, b) => a + b, 0), dg = (ST.diags || []).slice(0, 10).map((x) => x.overall).reverse(), last = (ST.diags || [])[0];
+    const rows = D.CONTRASTS.map((c) => ({ c, a: acc(c.id) }));
+    const got = ST.medals || [];
+    app.innerHTML = `<div class="screen stack">${header("Progreso", "Tu avance", true)}
+      <section class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="min-width:0"><p class="eyebrow">Nivel ${L.n}</p><h2>${(ST.xp || 0).toLocaleString("es-AR")} puntos</h2></div><span class="pill acc">${L.b - (ST.xp || 0)} para el ${L.n + 1}</span></div>
+        <div class="progress"><i style="width:${Math.max(2, L.pct)}%"></i></div>
+        <div class="stats"><div class="stat"><b>${streak()}</b><span>días seguidos</span></div><div class="stat"><b>${bestStreak()}</b><span>mejor racha</span></div><div class="stat"><b>${total}</b><span>ejercicios</span></div></div>
+        <div class="stats"><div class="stat"><b>${convTotal()}</b><span>charlas</span></div><div class="stat"><b>${(ST.book || []).length}</b><span>frases en el cuaderno</span></div><div class="stat"><b>${Object.keys(ST.days).length}</b><span>días practicados</span></div></div>
+        <p class="tiny">Últimas cuatro semanas</p><div class="cal">${days.map((n) => `<i class="${n >= goalN() ? "on full" : n ? "on" : ""}"></i>`).join("")}</div></section>
+      <section class="card"><h3>Tu conversación</h3>${last ? `<p class="small muted">Último diagnóstico: <b>${esc(last.level)}</b> en «${esc(last.title)}», ${last.overall} puntos.</p>${sparkSVG(dg)}` : `<p class="small muted">Terminá una charla o una misión y vas a ver acá tu nivel estimado y cómo evoluciona.</p>`}<button class="btn sm" data-go="charla">${I.chat} Charlar</button></section>
+      <section class="card"><h3>Mapa de sonidos</h3><p class="small muted">Cada sonido según tu oído y tus pares. Tocá uno para practicarlo.</p>
+        <div class="smap">${Object.keys(SND.GUIDES).map((id) => { const a = guideM(id); return `<button class="stile ${mCls(a)}" data-guia="${id}"><b>${esc(badgeOf(id))}</b><span>${a == null ? "Nuevo" : a + "%"}</span></button>`; }).join("")}</div>
+        <div class="legend"><span><i class="good"></i>Bien</span><span><i class="mid"></i>En camino</span><span><i class="bad"></i>A trabajar</span><span><i class="nil"></i>Sin datos</span></div></section>
+      <section class="card"><div class="row" style="justify-content:space-between"><h3>Medallas</h3><span class="pill acc">${got.length} de ${MEDALS.length}</span></div>
+        <div class="medals">${MEDALS.map((m) => { const on = got.includes(m[0]); return `<div class="medal${on ? " on" : ""}"><span class="mic2">${I[m[4]] || I.spark}</span><b>${esc(m[1])}</b><span>${esc(m[2])}</span></div>`; }).join("")}</div></section>
+      <section class="card"><h3>Precisión por par de sonidos</h3><div class="bars">${rows.map((r) => `<div class="bar"><div class="stack" style="gap:4px"><div class="lbl"><span>${esc(r.c.name)}</span><span class="muted">${r.c.ex}</span></div><div class="meter"><i style="width:${r.a == null ? 0 : r.a}%;background:${r.a == null ? "var(--line)" : r.a >= 75 ? "var(--good)" : r.a >= 50 ? "var(--mid)" : "var(--bad)"}"></i></div></div><b style="text-align:right;font-variant-numeric:tabular-nums">${r.a == null ? "–" : r.a + "%"}</b></div>`).join("")}</div>
+        <p class="tiny">Según tus últimos 20 intentos de cada sonido, en pares y frases.</p></section>
+      <button class="btn" data-go="ajustes">${I.gear} Ajustes</button></div>`;
+    wireNav();
+    $$("[data-guia]").forEach((b) => (b.onclick = () => go({ name: "guia", id: b.getAttribute("data-guia"), from: { name: "progreso" } })));
+  }
+
+  /* ---------- AJUSTES ---------- */
+  function applyTheme() {
+    const t = ST.settings.theme, root = document.documentElement;
+    if (t === "light" || t === "dark") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+    const col = t === "dark" ? "#0D131B" : t === "light" ? "#F3F6F8" : null;
+    $$('meta[name="theme-color"]').forEach((m) => { if (!m.dataset.orig) m.dataset.orig = m.getAttribute("content"); m.setAttribute("content", col || m.dataset.orig); });
+  }
+  async function exportData() {
+    const data = JSON.stringify({ app: "voz", v: 3, at: new Date().toISOString(), data: ST });
+    const name = "voz-progreso-" + dkey(new Date()) + ".json";
+    try {
+      const f = new File([data], name, { type: "application/json" });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: "Copia de Voz" }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/json" })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    toast("Copia guardada en Descargas.");
+  }
+  function importData(file) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        const o = JSON.parse(fr.result), d = o && o.data;
+        if (!o || o.app !== "voz" || !d || !d.settings || !d.days) throw new Error("x");
+        ST = Object.assign(JSON.parse(JSON.stringify(DEF)), d); ST.settings = Object.assign({}, DEF.settings, d.settings);
+        save(); applyTheme(); toast("Progreso recuperado."); render();
+      } catch (e) { toast("Ese archivo no es una copia de Voz."); }
+    };
+    fr.readAsText(file);
+  }
+  function vAjustes() {
+    const S = ST.settings, want = S.accent === "UK" ? /en[-_]GB/i : /en[-_]US/i;
+    if (!TTS.voices.length) TTS.init();
+    const voices = TTS.voices.filter((v) => want.test(v.lang)).slice(0, 24);
+    const seg = (attr, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button ${attr}="${k}" aria-pressed="${String(cur) === String(k)}">${l}</button>`).join("")}</div>`;
+    app.innerHTML = `<div class="screen stack">${header("Ajustes", "Voz, reconocedor y datos", true)}
+      <section class="card"><h3>Reconocedor</h3>${seg("data-model", Object.keys(MODELS).map((k) => [k, MODELS[k].name]), S.model)}
+        <p class="small muted">${esc(MODELS[S.model].desc)} Ocupa unos ${MODELS[S.model].mb} MB.</p></section>
+      <section class="card"><h3>Voz modelo</h3>${seg("data-accent", [["US", "Estadounidense"], ["UK", "Británica"]], S.accent)}
+        ${seg("data-rate", [[0.75, "Pausada"], [0.9, "Normal"], [1, "Natural"]], S.rate)}
+        <p class="small muted">Voz de tu teléfono para los ejemplos. En las charlas cada persona mantiene su propia voz.</p>
+        <div class="list voices">${[["", "Automática", "La mejor que encuentre"]].concat(voices.map((v) => [v.name, v.name, v.localService === false ? "En línea" : "En el teléfono"])).map(([k, n, sub]) => `<button class="item vitem" data-voice="${esc(k)}" aria-pressed="${(S.voice || "") === k}"><span class="badge">${(S.voice || "") === k ? I.check : I.speaker}</span><span style="min-width:0"><span class="t">${esc(n)}</span><br><span class="s">${esc(sub)}</span></span><span></span></button>`).join("")}</div>
+        ${!voices.length ? `<p class="small muted">Este navegador no muestra la lista de voces. Se usa la automática.</p>` : ""}
+        <p class="tiny">En iPhone podés bajar voces más naturales en Ajustes › Accesibilidad › Contenido leído › Voces. Las «mejoradas» y «premium» suenan mucho mejor.</p>
+        <button class="btn sm" data-say="Hi! This is how the model voice sounds. Can you hear me clearly?">${I.speaker} Probar voz</button></section>
+      <section class="card"><h3>Meta diaria</h3>${seg("data-goal", [[10, "Suave · 10"], [20, "Normal · 20"], [40, "Intensa · 40"]], goalN())}<p class="small muted">Ejercicios por día. Se ve en el anillo de Hoy y en tu semana.</p></section>
+      <section class="card"><h3>Apariencia</h3>${seg("data-thm", [["auto", "Automática"], ["light", "Clara"], ["dark", "Oscura"]], S.theme || "auto")}</section>
+      <section class="card"><h3>Charlas</h3>${seg("data-showtext", [["1", "Ver el texto"], ["0", "Solo escuchar"]], S.showText === false ? "0" : "1")}
+        <p class="small muted">Con «Solo escuchar» el texto de la otra persona aparece cuando lo tocás. Entrena el oído.</p>
+        ${seg("data-hands", [["0", "Tocar para hablar"], ["1", "Manos libres"]], S.handsfree ? "1" : "0")}
+        <p class="small muted">Con «Manos libres» el micrófono se abre solo cuando te toca hablar, como en una llamada.</p></section>
+      <section class="card"><h3>Charla libre con Claude</h3>
+        ${aiKey() ? `<p class="small muted">Clave guardada en este teléfono, termina en «${esc(aiKey().slice(-4))}».</p>${seg("data-aimodel", Object.keys(AI_MODELS).map((k) => [k, AI_MODELS[k].name]), S.aiModel || "fast")}
+          <p class="small muted">«Rápido» contesta antes. «Mejor» corrige con más detalle y cuesta un poco más.</p><button class="btn sm" data-act="delkey">${I.close} Borrar la clave</button>` : `<p class="small muted">Sin clave. Se activa desde Charlá.</p><button class="btn sm" data-go="ia">${I.key} Configurar</button>`}</section>
+      <section class="card"><h3>Copia de seguridad</h3><p class="small muted">Guardá tu progreso en un archivo para no perderlo si cambiás de teléfono o se borran los datos del navegador.</p>
+        <div class="row"><button class="btn" data-act="export">${I.down} Guardar copia</button><button class="btn" data-act="import">${I.retry} Recuperar copia</button></div><input type="file" id="impfile" accept="application/json,.json" hidden></section>
+      <section class="card flat"><h3>Borrar progreso</h3><p class="small muted">Borra rachas, puntos, puntajes, cuaderno e historial de este teléfono.</p><button class="btn sm" data-act="reset">Borrar todo</button></section>
+      <p class="tiny">Voz 3 · Ruta de inglés. El reconocimiento usa Whisper de OpenAI corriendo en tu teléfono.</p></div>`;
+    wireNav(view.from || { name: "hoy" });
+    const set = (k, v) => { ST.settings[k] = v; save(); render(); };
+    $$("[data-model]").forEach((b) => (b.onclick = () => { ST.settings.model = b.getAttribute("data-model"); save(); if (Eng.w) { Eng.w.terminate(); Eng.w = null; } Eng.main = null; Eng.status = "idle"; Eng.ready = null; render(); Eng.cached().then((c) => { if (c) Eng.start(); }); }));
+    $$("[data-accent]").forEach((b) => (b.onclick = () => { ST.settings.voice = ""; set("accent", b.getAttribute("data-accent")); }));
+    $$("[data-rate]").forEach((b) => (b.onclick = () => set("rate", +b.getAttribute("data-rate"))));
+    $$("[data-voice]").forEach((b) => (b.onclick = () => { ST.settings.voice = b.getAttribute("data-voice"); save(); TTS.say("Hi! This is how I sound."); render(); }));
+    $$("[data-goal]").forEach((b) => (b.onclick = () => set("goal", +b.getAttribute("data-goal"))));
+    $$("[data-thm]").forEach((b) => (b.onclick = () => { ST.settings.theme = b.getAttribute("data-thm"); save(); applyTheme(); render(); }));
+    $$("[data-showtext]").forEach((b) => (b.onclick = () => set("showText", b.getAttribute("data-showtext") === "1")));
+    $$("[data-hands]").forEach((b) => (b.onclick = () => set("handsfree", b.getAttribute("data-hands") === "1")));
+    $$("[data-aimodel]").forEach((b) => (b.onclick = () => set("aiModel", b.getAttribute("data-aimodel"))));
+    const dk = $("[data-act=delkey]"); if (dk) dk.onclick = () => { try { localStorage.removeItem(AIK); } catch (e) {} AI = null; toast("Clave borrada."); render(); };
+    $("[data-act=export]").onclick = () => exportData();
+    const fi = $("#impfile"); $("[data-act=import]").onclick = () => fi.click();
+    fi.onchange = () => { if (fi.files && fi.files[0]) importData(fi.files[0]); };
+    const rb = $("[data-act=reset]");
+    rb.onclick = () => {
+      if (rb.dataset.armed) { const keep = ST.settings; ST = JSON.parse(JSON.stringify(DEF)); ST.settings = keep; ST.xp = 0; ST.medals = []; save(); toast("Progreso borrado."); render(); return; }
+      rb.dataset.armed = "1"; rb.textContent = "Tocá de nuevo para confirmar"; rb.classList.add("primary");
+      setTimeout(() => { if (rb.isConnected) { delete rb.dataset.armed; rb.textContent = "Borrar todo"; rb.classList.remove("primary"); } }, 4000);
+    };
+  }
+
+  /* ---------- FRASES (con ¿Cómo se dice? y lectura) ---------- */
+  function vFrases() {
+    const nPh = P3.PHRASES.reduce((a, c) => a + c.items.length, 0), rd = Object.values(ST.leer || {}).filter((x) => x.r != null).length;
+    app.innerHTML = `<div class="screen stack">${header("Frases", "Decilo y leé en voz alta")}
+      <section class="card comocard"><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="ticon big">${I.chat}</span><div style="min-width:0"><h3>¿Cómo se dice?</h3><p class="small muted">Decí una frase en castellano y te muestro cómo la dice un nativo. ${nPh} frases y expresiones, incluidas las argentinas.</p></div></div><button class="btn primary" data-go="como">${I.mic} Decila en castellano</button></section>
+      <div class="tools">
+        ${tl('data-leer="read"', I.book, "Leé en voz alta", rd ? rd + " de " + P3.READ.length + " textos leídos" : P3.READ.length + " textos, frase por frase")}
+        ${tl('data-go="dificiles"', I.text, "Palabras difíciles", X.HARD.reduce((n, gr) => n + gr.items.length, 0) + " palabras")}
+      </div>
+      <h3>Series para leer en voz alta</h3>
+      <p class="muted">Cada palabra sale en verde, ámbar o rojo, y si alguna sonó como otra palabra te lo marca con el sonido que hay que corregir.</p>
+      <div class="list">${D.SERIES.map((s, i) => { const st = ST.series[s.id]; return `<button class="item" data-serie="${s.id}"><span class="badge">P${i + 1}</span><span style="min-width:0"><span class="t">${esc(s.title)}</span><br><span class="s">${esc(s.sound)}</span></span>${st ? `<span class="pill ${st.best >= 70 ? "good" : st.best >= 40 ? "mid" : "bad"}">${st.best}</span>` : '<span class="pill">Nueva</span>'}</button>`; }).join("")}</div></div>`;
+    wireNav();
+    $$("[data-serie]").forEach((b) => (b.onclick = () => go({ name: "serie", id: b.getAttribute("data-serie"), i: 0 })));
+    $$("[data-leer]").forEach((b) => (b.onclick = () => go({ name: "leer", mode: b.getAttribute("data-leer") })));
+  }
+
+  /* ---------- ¿CÓMO SE DICE? ---------- */
+  const normEs = (s) => " " + String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  const ES_STOP = new Set("de la el los las un una unos unas y o a en que por para con es lo al del se me te mi tu su le les nos".split(" "));
+  function trig(s) { const t = new Set(), x = "  " + s.trim() + " "; for (let i = 0; i < x.length - 2; i++) t.add(x.slice(i, i + 3)); return t; }
+  function dice(a, b) { const A = trig(a), B = trig(b); let n = 0; A.forEach((x) => { if (B.has(x)) n++; }); return (2 * n) / Math.max(1, A.size + B.size); }
+  let PH_IDX = null;
+  function phIndex() {
+    if (PH_IDX) return PH_IDX;
+    PH_IDX = [];
+    P3.PHRASES.forEach((c) => c.items.forEach((it, i) => it.es.split(" / ").forEach((v) => { const n = normEs(v.replace(/\(.*?\)/g, "")); PH_IDX.push({ c: c.id, i, n, toks: n.trim().split(" ").filter(Boolean) }); })));
+    return PH_IDX;
+  }
+  function searchPhrases(text) {
+    const q = normEs(normEs(text).replace(/ (como se dice en ingles|como se dice|como le digo|como digo|como seria|en ingles) /g, " "));
+    const qt = q.trim().split(" ").filter(Boolean); if (!qt.length) return [];
+    const qs = new Set(qt), stem = (w) => w.slice(0, 5), qst = new Set(qt.filter((w) => w.length > 4).map(stem));
+    const best = new Map();
+    phIndex().forEach((e) => {
+      let w = 0, h = 0;
+      e.toks.forEach((t) => { const wt = ES_STOP.has(t) ? 0.3 : 1; w += wt; if (qs.has(t) || (t.length > 4 && qst.has(stem(t)))) h += wt; });
+      const content = qt.filter((x) => !ES_STOP.has(x)), cover = content.length ? content.filter((x) => e.toks.includes(x) || (x.length > 4 && e.toks.some((t) => t.length > 4 && stem(t) === stem(x)))).length / content.length : 0;
+      const sc = Math.max(w ? 0.6 * (h / w) + 0.4 * cover : 0, dice(q, e.n));
+      const key = e.c + ":" + e.i; if (!best.has(key) || best.get(key) < sc) best.set(key, sc);
+    });
+    return Array.from(best.entries()).filter((x) => x[1] >= 0.4).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, s]) => { const [c, i] = k.split(":"), cat = P3.PHRASES.find((x) => x.id === c); return { cat, it: cat.items[+i], s }; });
+  }
+  const phRow = (it, catName) => `<div class="hitem phrase"><div class="grow"><p class="small muted">${esc(it.es)}</p><p class="bt">${esc(it.en)}</p>${it.n ? `<p class="small pnote">${esc(it.n)}</p>` : ""}${catName ? `<p class="tiny">${esc(catName)}</p>` : ""}</div><div class="hbtns"><button class="mini" data-say="${esc(it.en)}" aria-label="Escuchar">${I.speaker}</button><button class="mini" data-say="${esc(it.en)}" data-slow>Lento</button><button class="mini" data-book="${esc(it.en)}" data-bookp="${esc(it.es.split(" / ")[0])}" aria-label="Guardar en el cuaderno">${I.book}</button><button class="mini acc" data-decir="${esc(it.en)}" data-keep="como:all" aria-label="Decilo">${I.mic}</button></div></div>`;
+  let COMO = null;
+  function comoResHTML() {
+    const c = COMO;
+    return `<div class="saidbox"><p class="tiny">Entendí</p><p class="said">«${esc(c.es)}»</p></div>
+      ${c.hits.length ? `<div class="stack"><p class="eyebrow">${c.hits[0].s >= 0.7 ? "Así lo dice un nativo" : "Lo más parecido"}</p><div class="list hard">${c.hits.map((h) => phRow(h.it, h.cat.name)).join("")}</div></div>` : ""}
+      <div class="stack"><p class="eyebrow">Traducción automática</p>${c.en == null ? `<p class="small muted row" style="gap:8px"><span class="spin" style="color:var(--accent)"></span> Traduciendo…</p>` : c.en ? `<div class="list hard">${phRow({ es: c.es, en: c.en, n: c.hits.length ? "Es literal. Si arriba hay una frase de la lista, quedate con esa." : "Es literal y puede tener errores. Si suena rara, probá decirlo con otras palabras." })}</div>` : `<p class="small muted">No salió una traducción. Probá con una frase más corta.</p>`}</div>`;
+  }
+  function vComo() {
+    const cat = P3.PHRASES.find((c) => c.id === view.cat) || null;
+    app.innerHTML = `<div class="screen stack">${header("¿Cómo se dice?", "Del castellano al inglés natural", true)}${engineCard()}
+      <section class="card"><p class="hint">Decí en castellano lo que querés decir, como te salga. Por ejemplo «¿cómo pido la cuenta?», «me queda grande» o «estoy a full».</p>${stageHTML("Tocá y hablá en castellano")}<div id="comores" class="stack">${COMO ? comoResHTML() : ""}</div></section>
+      <section class="stack"><h3>Por situación</h3><div class="wchips">${P3.PHRASES.map((c) => `<button class="chip" data-pcat="${c.id}" aria-pressed="${!!cat && cat.id === c.id}">${esc(c.name)}</button>`).join("")}</div></section>
+      ${cat ? `<section class="stack" id="catlist"><h3>${esc(cat.name)} <span class="tiny">${cat.items.length}</span></h3><div class="list hard">${cat.items.map((it) => phRow(it)).join("")}</div></section>` : `<p class="small muted">Elegí una situación para ver las frases, o decí la tuya.</p>`}
+    </div>`;
+    wireNav(view.from || { name: "frases" });
+    $$("[data-pcat]").forEach((b) => (b.onclick = () => { view.cat = view.cat === b.getAttribute("data-pcat") ? null : b.getAttribute("data-pcat"); render(); const l = $("#catlist"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" }); }));
+    bindStage("sentence", async (audio) => {
+      const box = $("#comores");
+      const r = await Eng.run("es", { audio });
+      if (!box.isConnected) return;
+      if (r.silent || !r.es) { box.innerHTML = `<p class="err">No te escuché. Probá de nuevo, más cerca del teléfono.</p>`; return; }
+      const mine = { es: r.es, en: null, hits: searchPhrases(r.es) }; COMO = mine;
+      box.innerHTML = comoResHTML(); bindCommon(box);
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      Eng.run("tr", {}).then((t) => { mine.en = (t && t.en) || ""; }).catch(() => { mine.en = ""; }).then(() => { const b2 = $("#comores"); if (COMO === mine && b2) { b2.innerHTML = comoResHTML(); bindCommon(b2); } });
+    }, "Tocá y hablá en castellano");
+  }
+
+  /* ---------- ESCUCHÁ (pestaña) ---------- */
+  function vEscucha() {
+    const e = ST.eco || {}, nm = ST.num || {}, sp = ST.spell || {}, rd = Object.values(ST.leer || {}).filter((x) => x.q != null).length;
+    app.innerHTML = `<div class="screen stack">${header("Escuchá", "Entrená el oído")}
+      <p class="muted">Voces de Estados Unidos y el Reino Unido. Primero entendé, después respondé con tu voz o tocando la opción.</p>
+      <div class="tools">
+        ${tl('data-go="eco"', I.repeat, "Eco", "Nivel " + (e.max || 1) + " · repetí de memoria")}
+        ${tl('data-go="leer"', I.book, "Textos", rd ? rd + " de " + P3.READ.length + " escuchados" : "Mensajes, noticias y anuncios")}
+        ${tl('data-go="num"', I.target, "Números", nm.n ? "Aciertos " + pctOf(nm.ok, nm.n) + " %" : "Precios, horas y fechas")}
+        ${tl('data-go="spell"', I.text, "Deletreo", sp.n ? "Aciertos " + pctOf(sp.ok, sp.n) + " %" : "Letras, nombres y mails")}
+        ${tl('data-oido="mix"', I.ear, "Pares de sonidos", earAccAll() != null ? "Tu oído " + earAccAll() + " %" : "Ship o sheep")}
+        ${tl('data-go="repeti"', I.speaker, "Repetí", "Una frase al azar")}
+      </div>
+      <section class="card"><h3>Charlas de escucha</h3><p class="small muted">Charlas donde lo importante es entender: llamadas, indicaciones, cambios de último momento. Antes de cada parte te digo qué dato prestar atención.</p><button class="btn" data-act="lconv">${I.chat} Ver las charlas</button></section>
+      <section class="card flat"><h3>Cómo sacarle el jugo</h3><p class="small muted">Escuchá primero sin leer. Si no entendés, bajá la velocidad antes de mirar el texto. Al final, repetí en voz alta lo que te costó: lo que podés decir, lo entendés mejor.</p></section></div>`;
+    wireNav();
+    $("[data-act=lconv]").onclick = () => { convCat = "Escucha activa"; go({ name: "charla" }); };
+  }
+
+  /* ---------- ECO: escuchá y repetí de memoria ---------- */
+  const ECO_LV = ["Frases cortas, de 3 a 5 palabras", "De 6 a 7 palabras", "De 8 a 9 palabras", "De 10 a 12 palabras", "De 13 palabras o más"];
+  let ECO_POOL = null;
+  function ecoPool() {
+    if (ECO_POOL) return ECO_POOL;
+    const seen = new Set(), out = [[], [], [], [], []];
+    const add = (s) => {
+      s = String(s || "").replace(/\s+/g, " ").trim();
+      if (!s || /[{}…_<>]/.test(s) || !/^[A-Z"']/.test(s) || !/[.!?]$/.test(s)) return;
+      const k = s.toLowerCase(); if (seen.has(k)) return;
+      const n = s.split(" ").length; if (n < 3 || n > 20) return;
+      seen.add(k); out[n <= 5 ? 0 : n <= 7 ? 1 : n <= 9 ? 2 : n <= 12 ? 3 : 4].push(s);
+    };
+    const split = (t) => String(t || "").split(/(?<=[.!?])\s+/).forEach(add);
+    D.SHADOW.forEach(add); D.SERIES.forEach((x) => x.s.forEach(add));
+    CV.SCENES.forEach((sc) => Object.keys(sc.turns).forEach((k) => { const t = sc.turns[k]; (Array.isArray(t.say) ? t.say : [t.say]).forEach(split); (t.model || []).forEach(add); }));
+    P3.READ.forEach((r) => split(r.text));
+    ECO_POOL = out; return out;
+  }
+  const ecoSt = () => (ST.eco = ST.eco || { lv: 1, max: 1, n: 0, ok: 0, prog: {} });
+  function ecoNew(lv) {
+    const pool = ecoPool()[lv - 1], last = view.item && view.item.text; let t = pick(pool);
+    for (let k = 0; k < 5 && t === last; k++) t = pick(pool);
+    return { lv, text: t, plays: 0, done: false, voice: { tone: Math.random() < 0.5 ? "f" : "m", accent: Math.random() < 0.6 ? "US" : "UK" } };
+  }
+  function vEco() {
+    const E = ecoSt(), lvWant = Math.min(view.lv || E.lv, E.max);
+    if (!view.item || view.item.lv !== lvWant) view.item = ecoNew(lvWant);
+    const it = view.item, lv = it.lv, prog = E.prog[lv] || 0, MAXP = 3;
+    app.innerHTML = `<div class="screen stack">${header("Eco", "Nivel " + lv + " · " + ECO_LV[lv - 1], true)}${engineCard()}
+      <div class="lvrow"><span class="eyebrow">Nivel</span><div class="lvchips">${[1, 2, 3, 4, 5].map((n) => `<button class="chip${n > E.max ? " lock" : ""}" data-lv="${n}" aria-pressed="${n === lv}" aria-label="Nivel ${n}${n > E.max ? ", bloqueado" : ""}" ${n > E.max ? "disabled" : ""}>${n > E.max ? I.key : n}</button>`).join("")}</div></div>
+      <section class="card"><p class="hint">Escuchá sin leer y repetí la frase entera, con la misma música. Tenés ${MAXP} escuchas.</p>
+        <div class="dots" aria-label="${prog} de 5 en este nivel">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < prog ? "done" : ""}"></i>`).join("")}</div>
+        <div class="row" style="justify-content:center"><button class="btn primary" data-act="play" ${it.plays >= MAXP ? "disabled" : ""}>${I.speaker} Escuchar <span class="pcnt">${it.plays}/${MAXP}</span></button><button class="btn" data-act="slow" ${it.plays >= MAXP ? "disabled" : ""}>Lento</button></div>
+        <p class="ecotext" id="ecotext" aria-label="${it.done ? "" : "Frase oculta"}">${it.done ? esc(it.text) : it.text.split(" ").map((w) => `<i style="width:${(0.5 + w.length * 0.48).toFixed(2)}em"></i>`).join("")}</p>
+        ${stageHTML("Tocá y repetí")}</section>
+      <section class="card" id="resultcard" hidden><div class="stack" id="result"></div><div class="row"><button class="btn primary" id="nextbtn">Otra frase ${I.next}</button></div></section></div>`;
+    wireNav(view.from || { name: "escucha" });
+    const play = (slow) => {
+      if (it.plays >= MAXP) return;
+      it.plays++; TTS.say(it.text, slow ? 0.6 : null, Object.assign({ whole: true }, it.voice));
+      const c = $("[data-act=play] .pcnt"); if (c) c.textContent = it.plays + "/" + MAXP;
+      if (it.plays >= MAXP) $$("[data-act=play],[data-act=slow]").forEach((x) => (x.disabled = true));
+    };
+    $("[data-act=play]").onclick = () => play(false);
+    $("[data-act=slow]").onclick = () => play(true);
+    $$("[data-lv]").forEach((b) => (b.onclick = () => { const n = +b.getAttribute("data-lv"); if (n > E.max) return; view.lv = n; E.lv = n; save(); view.item = ecoNew(n); render(); }));
+    $("#nextbtn").onclick = () => { view.item = ecoNew(lv); render(); window.scrollTo(0, 0); setTimeout(() => { const p = $("[data-act=play]"); if (p && view.name === "eco") p.click(); }, 250); };
+    bindStage("shadow", async (audio) => {
+      const r = await analyzeSentence(audio, it.text);
+      const card = $("#resultcard");
+      if (r.silent) { $("#result").innerHTML = `<p class="err">No te escuché. Probá de nuevo.</p>`; card.hidden = false; return; }
+      it.done = true;
+      const got = r.words.filter((w) => w.s >= 40).length, pass = r.overall >= 65;
+      E.n++; if (pass) { E.ok++; E.prog[lv] = Math.min(5, (E.prog[lv] || 0) + 1); }
+      let unlocked = false; if (pass && E.prog[lv] >= 5 && lv === E.max && lv < 5) { E.max = lv + 1; unlocked = true; }
+      logHist("eco", r.overall);
+      const T = $("#ecotext"); if (T) T.innerHTML = r.words.map((w) => `<span class="${wordClass(w.s)}">${esc(w.w)}</span>`).join(" ");
+      $("#result").innerHTML = `<div class="verdict ${pass ? "good" : got >= r.words.length * 0.6 ? "mid" : "bad"}"><strong>${pass ? (unlocked ? "¡Nivel " + (lv + 1) + " desbloqueado!" : "¡Eco logrado!") : "Todavía no"}</strong><span>Captaste ${got} de ${r.words.length} palabras.${pass ? " Llevás " + E.prog[lv] + " de 5 en este nivel." : " Escuchala con el texto a la vista, repetila y pasá a otra."}</span></div>` + sentenceResultHTML(r);
+      fillHeard(); card.hidden = false; bindCommon(card); card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, "Tocá y repetí");
+  }
+
+  /* ---------- NÚMEROS: precios, horas, fechas, años, teléfonos ---------- */
+  const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+  const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  function nw(n) {
+    n = Math.floor(n);
+    if (n < 20) return ONES[n];
+    if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? "-" + ONES[n % 10] : "");
+    if (n < 1000) return ONES[Math.floor(n / 100)] + " hundred" + (n % 100 ? " and " + nw(n % 100) : "");
+    if (n < 1e6) return nw(Math.floor(n / 1000)) + " thousand" + (n % 1000 ? (n % 1000 < 100 ? " and " : " ") + nw(n % 1000) : "");
+    return nw(Math.floor(n / 1e6)) + " million" + (n % 1e6 ? " " + nw(n % 1e6) : "");
+  }
+  const ORDS = { 1: "first", 2: "second", 3: "third", 5: "fifth", 8: "eighth", 9: "ninth", 12: "twelfth", 20: "twentieth", 30: "thirtieth" };
+  function ordW(n) { if (ORDS[n]) return ORDS[n]; if (n < 20) return ONES[n] + "th"; const t = Math.floor(n / 10), u = n % 10; return u ? TENS[t] + "-" + ordW(u) : TENS[t].replace(/y$/, "ieth"); }
+  const ordS = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  function yearW(y) { if (y >= 2000 && y < 2010) return "two thousand" + (y % 10 ? " " + ONES[y % 10] : ""); const a = Math.floor(y / 100), b = y % 100; return nw(a) + " " + (b === 0 ? "hundred" : b < 10 ? "oh " + ONES[b] : nw(b)); }
+  const MONTHS = "January February March April May June July August September October November December".split(" ");
+  const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const teenSwap = (n) => (n >= 13 && n <= 19 ? (n - 10) * 10 : n >= 30 && n <= 90 && n % 10 === 0 ? n / 10 + 10 : null);
+  const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  function four(t, cands, gen) { const out = [t]; cands.concat(Array.from({ length: 12 }, gen)).forEach((c) => { if (c != null && !out.includes(c) && out.length < 4) out.push(c); }); return shuffle(out); }
+  const NUMK = {
+    price() {
+      const cur = pick(["$", "$", "€", "£"]), name = { "$": "dollars", "€": "euros", "£": "pounds" }[cur];
+      const d = pick([rnd(13, 19), pick([20, 30, 40, 50, 60, 70, 80, 90]), rnd(2, 12), rnd(21, 99)]), c = pick([99, 50, 95, 25, 49, 75, 15, 0]);
+      const sh = (dd, cc) => cur + dd + (cc ? "." + String(cc).padStart(2, "0") : "");
+      const say = !c ? nw(d) + " " + name : Math.random() < 0.6 ? nw(d) + " " + nw(c) : cur === "£" ? nw(d) + " pounds " + nw(c) : nw(d) + " " + name + " and " + nw(c) + " cents";
+      const ts = teenSwap(d), tc = teenSwap(c);
+      return { k: "price", show: sh(d, c), say, form: !c ? nw(d) + " " + name : nw(d) + " " + nw(c), opts: four(sh(d, c), [ts && sh(ts, c), tc && sh(d, tc), sh(d, c ? 0 : 50), sh(d + 1, c)], () => sh(rnd(2, 99), c)) };
+    },
+    time() {
+      const h = rnd(1, 12), m = pick([0, 5, 10, 15, 20, 30, 40, 45, 50, 15, 45, 30]), nx = h % 12 + 1, sh = (hh, mm) => hh + ":" + String(mm).padStart(2, "0");
+      let say;
+      if (m === 0) say = nw(h) + " o'clock";
+      else if (Math.random() < 0.5) say = nw(h) + " " + (m < 10 ? "oh " + nw(m) : nw(m));
+      else say = m === 15 ? "a quarter past " + nw(h) : m === 30 ? "half past " + nw(h) : m === 45 ? "a quarter to " + nw(nx) : m < 30 ? nw(m) + " past " + nw(h) : nw(60 - m) + " to " + nw(nx);
+      const pv = h === 1 ? 12 : h - 1;
+      return { k: "time", show: sh(h, m), say, form: m === 0 ? nw(h) + " o'clock" : nw(h) + " " + (m < 10 ? "oh " + nw(m) : nw(m)), opts: four(sh(h, m), [sh(h, 60 - m === 60 ? 30 : 60 - m), m === 45 ? sh(nx, 45) : m === 15 ? sh(pv, 15) : sh(nx, m), sh(h, m === 30 ? 0 : 30), teenSwap(m) && teenSwap(m) < 60 ? sh(h, teenSwap(m)) : null], () => sh(rnd(1, 12), pick([0, 15, 30, 45, 10, 50]))) };
+    },
+    date() {
+      const mo = rnd(0, 11), dd = pick([1, 2, 3, 4, 5, 8, 9, 12, 13, 14, 15, 20, 21, 22, 23, 30]), d = mo === 1 && dd > 28 ? 28 : dd, sh = (m, x) => MONTHS[m] + " " + ordS(x);
+      const say = Math.random() < 0.5 ? MONTHS[mo] + " " + ordW(d) : "the " + ordW(d) + " of " + MONTHS[mo];
+      const near = { 5: 6, 6: 5, 2: 4, 4: 2, 0: 1, 1: 0, 8: 9, 9: 8, 10: 11, 11: 10, 3: 2, 7: 6 };
+      const swap = d < 10 ? d + 10 : d >= 13 && d <= 19 ? d - 10 : d === 30 ? 13 : d === 20 ? 12 : d - 10;
+      return { k: "date", show: sh(mo, d), say, form: MONTHS[mo] + " " + ordW(d), opts: four(sh(mo, d), [sh(mo, swap), sh(near[mo], d), d === 3 || d === 13 ? sh(mo, mo === 1 ? 23 : 30) : sh(mo, d === 1 ? 21 : d + 1)], () => sh(rnd(0, 11), rnd(1, 28))) };
+    },
+    year() {
+      const y = pick([rnd(1950, 1999), rnd(2000, 2009), rnd(2010, 2030), rnd(1960, 1999)]), b = y % 100;
+      const flip = Math.floor(y / 100) * 100 + (b % 10) * 10 + Math.floor(b / 10), ts = teenSwap(b);
+      return { k: "year", show: String(y), say: yearW(y), form: yearW(y), opts: four(String(y), [ts != null ? String(Math.floor(y / 100) * 100 + ts) : null, flip !== y ? String(flip) : null, String(y + 10), String(y - 1)], () => String(rnd(1950, 2030))) };
+    },
+    phone() {
+      const digs = Array.from({ length: 7 }, () => rnd(0, 9)), sh = (a) => a.slice(0, 3).join("") + " " + a.slice(3).join("");
+      const sayD = (x) => (x === 0 ? "oh" : ONES[x]), say = digs.slice(0, 3).map(sayD).join(" ") + ", " + digs.slice(3).map(sayD).join(" ");
+      const sim = { 5: 9, 9: 5, 3: 2, 2: 3, 1: 7, 7: 1, 6: 8, 8: 6, 0: 4, 4: 0 };
+      const mut = () => { const a = digs.slice(), i = rnd(0, 6); a[i] = Math.random() < 0.7 ? sim[a[i]] : rnd(0, 9); return sh(a); };
+      const sw = () => { const a = digs.slice(), i = rnd(3, 5); [a[i], a[i + 1]] = [a[i + 1], a[i]]; return sh(a); };
+      return { k: "phone", show: sh(digs), say, form: say.replace(",", ""), opts: four(sh(digs), [mut(), sw(), mut()], mut) };
+    },
+    big() {
+      const n = pick([rnd(13, 19) * 1000, pick([30, 40, 50, 60, 70, 80, 90]) * 1000, rnd(11, 99) * 100 + pick([0, 50]), rnd(2, 9) * 100000, rnd(1, 9) * 1000000 + pick([0, 500000]), rnd(101, 999)]);
+      const say = n >= 1e6 && n % 1e6 === 500000 ? nw(Math.floor(n / 1e6)) + " point five million" : nw(n);
+      const t = Math.floor(n / 1000), ts = n >= 13000 && n < 100000 && n % 1000 === 0 ? teenSwap(t) : null;
+      return { k: "big", show: commas(n), say, form: say, opts: four(commas(n), [ts != null ? commas(ts * 1000) : null, commas(n * 10), commas(Math.round(n / 10)), commas(n + (n >= 1000 ? 1000 : 10))], () => commas(rnd(2, 99) * 1000)) };
+    }
+  };
+  const NUM_CATS = [["mix", "Todo"], ["price", "Precios"], ["time", "Horas"], ["date", "Fechas"], ["year", "Años"], ["phone", "Teléfonos"], ["big", "Cantidades"]];
+  const NUM_TIP = { price: "Los precios se dicen de a dos números: $14.99 es «fourteen ninety-nine». Ojo con -teen (fourTEEN, acento al final) y -ty (FORty, acento al principio).", time: "Hay dos formas: «seven forty-five» o «a quarter to eight». «Half past seven» es 7:30 y «ten to eight», 7:50.", date: "Los días se dicen como ordinales: the first, the second, the third, the twentieth. Se escribe «March 3rd» y se dice «March third» o «the third of March».", year: "Los años se dicen de a dos cifras: 1998 es «nineteen ninety-eight» y 2015, «twenty fifteen». Entre 2000 y 2009: «two thousand eight».", phone: "Los teléfonos se dicen dígito por dígito y el cero suele ser «oh». Se agrupan con una pausa.", big: "Mil es «a thousand» y un millón, «a million». En inglés la coma separa miles y el punto, decimales: 2.5 million es «two point five million»." };
+  function numItem(k) { const kk = k === "mix" ? pick(["price", "price", "time", "date", "year", "phone", "big"]) : k; return NUMK[kk](); }
+  function numRound(mode, k) { return { mode, k, items: Array.from({ length: mode === "say" ? 6 : 10 }, () => numItem(k)), i: 0, res: [], picked: null }; }
+  function vNum() {
+    const mode = view.mode || "ear", k = view.k || "mix";
+    if (!view.round || view.round.mode !== mode || view.round.k !== k) view.round = numRound(mode, k);
+    const R = view.round, it = R.items[R.i], S = (ST.num = ST.num || { n: 0, ok: 0, say: { n: 0, ok: 0 } });
+    const top = `${header("Números", "Precios, horas, fechas y teléfonos", true)}${mode === "say" ? engineCard() : ""}
+      <div class="seg" role="group" aria-label="Modo"><button data-nmode="ear" aria-pressed="${mode === "ear"}">${I.ear} Escuchá</button><button data-nmode="say" aria-pressed="${mode === "say"}">${I.mic} Decilo</button></div>
+      <div class="wchips">${NUM_CATS.map(([id, l]) => `<button class="chip" data-nk="${id}" aria-pressed="${id === k}">${l}</button>`).join("")}</div>`;
+    const back = view.from || { name: "escucha" };
+    const bindTop = () => {
+      wireNav(back);
+      $$("[data-nmode]").forEach((b) => (b.onclick = () => { view.mode = b.getAttribute("data-nmode"); view.round = null; render(); }));
+      $$("[data-nk]").forEach((b) => (b.onclick = () => { view.k = b.getAttribute("data-nk"); view.round = null; render(); }));
+    };
+    if (!it) {
+      const ok = R.res.filter(Boolean).length, miss = R.items.filter((x, i) => !R.res[i]);
+      app.innerHTML = `<div class="screen stack">${top}<section class="card"><p class="score">${ok}<small> /${R.items.length}</small></p><p class="muted">${mode === "say" ? "dichos con claridad" : "entendidos de oído"}</p>
+        ${miss.length ? `<div class="stack"><h3>Para repasar</h3><div class="list hard">${miss.map((x) => `<div class="hitem"><div class="grow"><p class="bt">${esc(x.show)}</p><p class="small muted">${esc(x.say)}</p></div><div class="hbtns"><button class="mini" data-say="${esc(x.say)}" aria-label="Escuchar">${I.speaker}</button><button class="mini" data-say="${esc(x.say)}" data-slow>Lento</button></div></div>`).join("")}</div></div>` : `<div class="verdict good"><strong>Perfecto</strong><span>No se te escapó ninguno.</span></div>`}
+        <div class="row"><button class="btn primary" data-act="again">${I.retry} Otra ronda</button></div></section></div>`;
+      bindTop(); $("[data-act=again]").onclick = () => { view.round = numRound(mode, k); render(); };
+      return;
+    }
+    const dots = `<div class="dots">${R.items.map((_, i) => `<i class="${i < R.i ? (R.res[i] ? "done" : "miss") : i === R.i ? "on" : ""}"></i>`).join("")}</div>`;
+    const voice = it.voice || (it.voice = { tone: Math.random() < 0.5 ? "f" : "m", accent: Math.random() < 0.6 ? "US" : "UK" });
+    const next = () => { R.i++; R.picked = null; render(); };
+    if (mode === "ear") {
+      app.innerHTML = `<div class="screen stack">${top}${dots}
+        <section class="card ear"><p class="hint">¿Qué escuchaste?</p>
+          <div class="row" style="justify-content:center"><button class="btn primary" data-act="play">${I.speaker} Escuchar</button><button class="btn" data-act="slow">Más lento</button></div>
+          <div class="earopts${it.opts.some((o) => o.length > 9) ? " long" : ""}">${it.opts.map((o) => `<button class="earbtn num" data-pickn="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+          <div id="earres" class="stack" hidden></div></section>
+        <details class="card flat"><summary class="small" style="cursor:pointer;font-weight:700">Cómo se dicen</summary><p class="small muted" style="margin-top:8px">${esc(NUM_TIP[it.k])}</p></details></div>`;
+      bindTop();
+      const play = (slow) => TTS.say(it.say, slow ? 0.6 : null, Object.assign({ whole: true }, voice));
+      $("[data-act=play]").onclick = () => play(false);
+      $("[data-act=slow]").onclick = () => play(true);
+      $$("[data-pickn]").forEach((b) => (b.onclick = () => {
+        if (R.picked != null) return;
+        const ok = b.getAttribute("data-pickn") === it.show; R.picked = ok; R.res[R.i] = ok;
+        S.n++; if (ok) S.ok++; logHist("num", ok ? 100 : 0);
+        $$("[data-pickn]").forEach((x) => { x.disabled = true; x.classList.add(x.getAttribute("data-pickn") === it.show ? "right" : x === b ? "wrong" : "off"); });
+        Mic.chime(ok);
+        const res = $("#earres"); res.hidden = false;
+        res.innerHTML = `<div class="verdict ${ok ? "good" : "bad"}"><strong>${ok ? "¡Bien!" : "Era " + esc(it.show)}</strong><span>Se dijo «${esc(it.say)}».</span></div>
+          <div class="row"><button class="btn sm" data-act="again1">${I.repeat} Escuchar de nuevo</button><button class="btn primary" data-act="next">${R.i < R.items.length - 1 ? "Siguiente" : "Ver resultado"} ${I.next}</button></div>`;
+        $("[data-act=again1]").onclick = () => TTS.say(it.say, 0.6, Object.assign({ whole: true }, voice));
+        $("[data-act=next]").onclick = next;
+        res.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }));
+      setTimeout(() => { if (view.round === R && R.items[R.i] === it && R.picked == null && view.name === "num") play(false); }, 350);
+      return;
+    }
+    app.innerHTML = `<div class="screen stack">${top}${dots}
+      <section class="card"><p class="hint">Decilo en inglés, como lo diría un nativo.</p><p class="target numtarget">${esc(it.show)}</p>
+        <div class="row" style="justify-content:center"><button class="btn sm ghost" data-act="how">${I.bulb} Cómo se dice</button></div><p class="repans" id="howto" hidden>${esc(it.form)}</p>
+        ${stageHTML("Tocá y decilo")}</section>
+      <section class="card" id="resultcard" hidden><div class="stack" id="result"></div><div class="row"><button class="btn primary" id="nextbtn">${R.i < R.items.length - 1 ? "Siguiente" : "Ver resultado"} ${I.next}</button></div></section>
+      <details class="card flat"><summary class="small" style="cursor:pointer;font-weight:700">Cómo se dicen</summary><p class="small muted" style="margin-top:8px">${esc(NUM_TIP[it.k])}</p></details></div>`;
+    bindTop();
+    $("[data-act=how]").onclick = () => { it.peek = true; $("#howto").hidden = false; TTS.say(it.form, null, Object.assign({ whole: true }, voice)); };
+    $("#nextbtn").onclick = () => { if (R.res[R.i] == null) R.res[R.i] = false; next(); };
+    bindStage("sentence", async (audio) => {
+      const r = await analyzeSentence(audio, it.form), card = $("#resultcard");
+      if (r.silent) { $("#result").innerHTML = `<p class="err">No te escuché. Probá de nuevo.</p>`; card.hidden = false; return; }
+      const pass = r.overall >= 60; R.res[R.i] = pass && !it.peek; S.say.n++; if (pass) S.say.ok++; logHist("num", r.overall);
+      $("#howto").hidden = false;
+      $("#result").innerHTML = `<div class="verdict ${pass ? "good" : "mid"}"><strong>${pass ? "Se entendió bien" : "Revisalo"}</strong><span>Se dice «${esc(it.form)}»${it.say !== it.form ? " o también «" + esc(it.say) + "»" : ""}.</span></div>` + sentenceResultHTML(r);
+      fillHeard(); card.hidden = false; bindCommon(card); card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, "Tocá y decilo");
+  }
+
+  /* ---------- DELETREO ---------- */
+  function spellSay(word) {
+    const w = String(word).toUpperCase(), out = [];
+    for (let i = 0; i < w.length; i++) { const c = w[i]; if (!/[A-Z0-9]/.test(c)) continue; if (c === w[i + 1]) { out.push("double " + (/[0-9]/.test(c) ? ONES[+c] : c)); i++; } else out.push(/[0-9]/.test(c) ? ONES[+c] : c); }
+    return out.join(". ") + ".";
+  }
+  const DIGC = { 0: "4", 1: "7", 2: "3", 3: "2", 4: "0", 5: "9", 6: "8", 7: "1", 8: "6", 9: "5" };
+  function spellVariants(w, n) {
+    const out = new Set([w]); let guard = 0;
+    while (out.size < n + 1 && guard++ < 300) {
+      const i = Math.floor(Math.random() * w.length), c = w[i], alts = /[0-9]/.test(c) ? DIGC[c] : P3.CONFUSE[c] || (/[a-z]/.test(c) ? (P3.CONFUSE[c.toUpperCase()] || "").toLowerCase() : "");
+      if (!alts) continue;
+      out.add(w.slice(0, i) + pick(alts.split("")) + w.slice(i + 1));
+    }
+    return Array.from(out).slice(1, n + 1);
+  }
+  function emailVariants(e) {
+    const [loc, dom] = e.split("@"), out = new Set();
+    spellVariants(loc, 2).forEach((v) => out.add(v + "@" + dom));
+    if (/[._-]/.test(loc)) out.add(loc.replace(/[._-]/, (m) => (m === "." ? "_" : "."))  + "@" + dom);
+    out.add(loc + "@" + dom.replace(/\.(com|net|org|io)\b/, (m) => ({ ".com": ".net", ".net": ".com", ".org": ".com", ".io": ".co" }[m])));
+    out.delete(e); return Array.from(out).slice(0, 3);
+  }
+  function spellRound(mode) {
+    const items = [];
+    if (mode === "let") for (let i = 0; i < 12; i++) { const gr = pick(P3.LGROUPS), t = pick(gr); items.push({ say: t + ".", show: t, opts: shuffle(gr.slice()) }); }
+    if (mode === "word") shuffle(P3.SPELLW).slice(0, 8).forEach((w) => items.push({ say: spellSay(w), show: w, opts: shuffle([w].concat(spellVariants(w, 3))) }));
+    if (mode === "mail") {
+      shuffle(P3.EMAILS).slice(0, 4).forEach(([e, s]) => items.push({ say: s, show: e, opts: shuffle([e].concat(emailVariants(e))), long: true }));
+      shuffle(P3.CODES).slice(0, 4).forEach((c) => items.push({ say: spellSay(c), show: c, opts: shuffle([c].concat(spellVariants(c, 3))) }));
+    }
+    return { mode, items: mode === "mail" ? shuffle(items) : items, i: 0, res: [], picked: null };
+  }
+  function vSpell() {
+    const mode = view.mode || "let", S = (ST.spell = ST.spell || { n: 0, ok: 0 }), back = view.from || { name: "escucha" };
+    const top = `${header("Deletreo", "El alfabeto en inglés", true)}<div class="seg four" role="group" aria-label="Modo">${[["let", "Letras"], ["word", "Nombres"], ["mail", "Mails y códigos"], ["abc", "Alfabeto"]].map(([k, l]) => `<button data-smode="${k}" aria-pressed="${k === mode}">${l}</button>`).join("")}</div>`;
+    const bindTop = () => { wireNav(back); $$("[data-smode]").forEach((b) => (b.onclick = () => { view.mode = b.getAttribute("data-smode"); view.round = null; render(); })); };
+    if (mode === "abc") {
+      const keys = Object.keys(P3.LETTERS);
+      app.innerHTML = `<div class="screen stack">${top}<p class="muted">Tocá una letra para escucharla. Las de borde marcado son las que más confundimos los hispanohablantes.</p>
+        <div class="abc">${keys.map((L) => `<button class="abcl${"AEIGJHRWYZ".includes(L) ? " hard" : ""}" data-say="${L}." aria-label="${L}"><b>${L}</b><span>${esc(P3.LETTERS[L][0])}</span></button>`).join("")}</div>
+        <section class="card"><h3>Las trampas</h3><div class="list hard">${keys.filter((L) => P3.LETTERS[L][1]).map((L) => `<div class="hitem"><span class="badge">${L}</span><div class="grow"><p class="small">${esc(P3.LETTERS[L][1])}</p></div><button class="mini" data-say="${L}." aria-label="Escuchar ${L}">${I.speaker}</button></div>`).join("")}</div></section>
+        <section class="card"><h3>Para mails y códigos</h3><div class="list hard">${[["@", "at"], [".", "dot"], ["-", "dash"], ["_", "underscore"], ["/", "slash"], ["LL", "double L"]].map(([s, w]) => `<div class="hitem"><span class="badge">${esc(s)}</span><div class="grow"><p class="bt">${esc(w)}</p></div><button class="mini" data-say="${esc(w)}" aria-label="Escuchar">${I.speaker}</button></div>`).join("")}</div>
+          <p class="small muted">Para pedir que te deletreen: «Could you spell that, please?». Para confirmar una letra: «B as in Boston?».</p></section></div>`;
+      bindTop(); return;
+    }
+    if (!view.round || view.round.mode !== mode) view.round = spellRound(mode);
+    const R = view.round, it = R.items[R.i];
+    if (!it) {
+      const ok = R.res.filter(Boolean).length, miss = R.items.filter((x, i) => !R.res[i]);
+      app.innerHTML = `<div class="screen stack">${top}<section class="card"><p class="score">${ok}<small> /${R.items.length}</small></p><p class="muted">entendidos de oído</p>
+        ${miss.length ? `<div class="stack"><h3>Para repasar</h3><div class="wchips">${miss.map((x) => `<button class="chip" data-say="${esc(x.say)}" data-slow>${I.speaker} ${esc(x.show)}</button>`).join("")}</div></div>` : `<div class="verdict good"><strong>Impecable</strong><span>Ni una letra cambiada.</span></div>`}
+        <div class="row"><button class="btn primary" data-act="again">${I.retry} Otra ronda</button><button class="btn" data-smode2="abc">Ver el alfabeto</button></div></section></div>`;
+      bindTop(); $("[data-act=again]").onclick = () => { view.round = spellRound(mode); render(); };
+      $("[data-smode2]").onclick = () => { view.mode = "abc"; view.round = null; render(); };
+      return;
+    }
+    const voice = it.voice || (it.voice = { tone: Math.random() < 0.5 ? "f" : "m", accent: Math.random() < 0.6 ? "US" : "UK" });
+    const long = it.long || it.opts.some((o) => o.length > 9);
+    app.innerHTML = `<div class="screen stack">${top}
+      <div class="dots">${R.items.map((_, i) => `<i class="${i < R.i ? (R.res[i] ? "done" : "miss") : i === R.i ? "on" : ""}"></i>`).join("")}</div>
+      <section class="card ear"><p class="hint">${mode === "let" ? "¿Qué letra dijo?" : mode === "word" ? "¿Qué nombre deletreó?" : "¿Qué escuchaste?"}</p>
+        <div class="row" style="justify-content:center"><button class="btn primary" data-act="play">${I.speaker} Escuchar</button><button class="btn" data-act="slow">Más lento</button></div>
+        <div class="earopts${long ? " long" : ""}${mode === "let" ? " letters" : ""}">${it.opts.map((o) => `<button class="earbtn spell" data-picks="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+        <div id="earres" class="stack" hidden></div></section></div>`;
+    bindTop();
+    const play = (slow) => TTS.say(it.say, slow ? 0.6 : null, Object.assign({ whole: true }, voice));
+    $("[data-act=play]").onclick = () => play(false);
+    $("[data-act=slow]").onclick = () => play(true);
+    $$("[data-picks]").forEach((b) => (b.onclick = () => {
+      if (R.picked != null) return;
+      const ok = b.getAttribute("data-picks") === it.show; R.picked = ok; R.res[R.i] = ok;
+      S.n++; if (ok) S.ok++; logHist("spell", ok ? 100 : 0);
+      $$("[data-picks]").forEach((x) => { x.disabled = true; x.classList.add(x.getAttribute("data-picks") === it.show ? "right" : x === b ? "wrong" : "off"); });
+      Mic.chime(ok);
+      const picked = b.getAttribute("data-picks"), L = mode === "let" ? P3.LETTERS[it.show] : null;
+      const res = $("#earres"); res.hidden = false;
+      res.innerHTML = `<div class="verdict ${ok ? "good" : "bad"}"><strong>${ok ? "¡Bien!" : "Era " + esc(it.show)}</strong><span>${L ? "La " + esc(it.show) + " suena «" + esc(L[0]) + "». " + esc(L[1] || "") : ok ? "Lo entendiste letra por letra." : "Elegiste " + esc(picked) + ". Escuchalo de nuevo, más lento."}</span></div>
+        <div class="row"><button class="btn sm" data-act="again1">${I.repeat} Más lento</button><button class="btn primary" data-act="next">${R.i < R.items.length - 1 ? "Siguiente" : "Ver resultado"} ${I.next}</button></div>`;
+      $("[data-act=again1]").onclick = () => play(true);
+      $("[data-act=next]").onclick = () => { R.i++; R.picked = null; render(); };
+      res.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }));
+    setTimeout(() => { if (view.round === R && R.items[R.i] === it && R.picked == null && view.name === "spell") play(false); }, 350);
+  }
+
+  /* ---------- TEXTOS: escuchar y responder, o leer en voz alta ---------- */
+  const sentsOf = (t) => String(t).split(/(?<=[.!?])\s+/).filter(Boolean).reduce((a, x) => { if (a.length && a[a.length - 1].split(" ").length < 3) a[a.length - 1] += " " + x; else a.push(x); return a; }, []);
+  let LTOK = 0;
+  async function playSeq(list, rate, voice, onIdx) {
+    const tk = ++LTOK;
+    for (let i = 0; i < list.length; i++) { if (tk !== LTOK) return; if (onIdx) onIdx(i); await TTS.say(list[i], rate, Object.assign({ whole: true }, voice)); if (tk !== LTOK) return; await sleep(rate ? 320 : 160); }
+    if (tk === LTOK && onIdx) onIdx(-1);
+  }
+  const stopSeq = () => { LTOK++; TTS.stop(); };
+  function vLeer() {
+    const mode = view.mode === "read" ? "read" : "listen", T = P3.READ.find((x) => x.id === view.id);
+    onLeave(() => { if (!(view.name === "leer" && T && view.id === T.id && view.mode !== "read")) stopSeq(); });
+    if (!T) {
+      app.innerHTML = `<div class="screen stack">${header(mode === "read" ? "Leé en voz alta" : "Textos para escuchar", mode === "read" ? "Frase por frase, con puntaje" : "Escuchá y respondé", true)}
+        <p class="muted">${mode === "read" ? "Textos reales, cortos: mensajes, anuncios, una entrevista. Los leés frase por frase y cada palabra sale con su color." : "Mensajes de voz, anuncios, noticias y charlas de la vida real. Escuchá sin leer y respondé tres preguntas."}</p>
+        <div class="seg" role="group"><button data-lmode="listen" aria-pressed="${mode === "listen"}">${I.ear} Escuchar</button><button data-lmode="read" aria-pressed="${mode === "read"}">${I.mic} Leer en voz alta</button></div>
+        <div class="list">${P3.READ.map((x) => { const s = (ST.leer || {})[x.id] || {}, v = mode === "read" ? s.r : s.q; return `<button class="item" data-lid="${x.id}"><span class="badge">${mode === "read" ? I.mic : I.ear}</span><span style="min-width:0"><span class="t">${esc(x.title)}</span><br><span class="s">${esc(x.kind)} · ${esc(x.level)}</span></span>${v == null ? '<span class="pill">Nuevo</span>' : `<span class="pill ${v >= 80 ? "good" : v >= 50 ? "mid" : "bad"}">${mode === "read" ? v : v + "%"}</span>`}</button>`; }).join("")}</div></div>`;
+      wireNav(view.from || { name: mode === "read" ? "frases" : "escucha" });
+      $$("[data-lmode]").forEach((b) => (b.onclick = () => { view.mode = b.getAttribute("data-lmode"); render(); }));
+      $$("[data-lid]").forEach((b) => (b.onclick = () => go({ name: "leer", id: b.getAttribute("data-lid"), mode, from: { name: "leer", mode, from: view.from } })));
+      return;
+    }
+    const S = (ST.leer = ST.leer || {}), st = S[T.id] || (S[T.id] = {}), ss = sentsOf(T.text), back = view.from || { name: "leer", mode };
+    if (mode === "listen") {
+      const A = view.ans || (view.ans = []), done = A.filter((x) => x != null).length === T.qs.length;
+      app.innerHTML = `<div class="screen stack">${header(T.title, T.kind + " · " + T.level, true)}
+        <section class="card"><p class="hint">Escuchalo entero sin leer. Después respondé las preguntas.</p>
+          <div class="row lrow"><button class="btn primary" data-act="lplay">${I.speaker} Escuchar</button><button class="btn" data-act="lslow">Lento</button><button class="iconbtn" data-act="lstop" aria-label="Pausa">${I.stop}</button></div>
+          <p class="ltext${view.shown || done ? "" : " veil"}" id="ltext">${ss.map((s, i) => `<span data-li="${i}">${esc(s)}</span>`).join(" ")}</p>
+          ${view.shown || done ? "" : `<button class="btn sm ghost" data-act="show">${I.eye} Ver el texto</button>`}</section>
+        <section class="card"><h3>Preguntas</h3>${T.qs.map((Q, qi) => { const order = view["o" + qi] || (view["o" + qi] = shuffle([0, 1, 2])); return `<div class="qblock"><p class="qq"><b>${qi + 1}.</b> ${esc(Q.q)}</p><p class="small muted qes">${esc(Q.es)}</p><div class="qopts">${order.map((oi) => `<button class="btn qopt${A[qi] == null ? "" : oi === 0 ? " right" : A[qi] === oi ? " wrong" : " off"}" data-q="${qi}" data-o="${oi}" ${A[qi] == null ? "" : "disabled"}>${esc(Q.o[oi])}</button>`).join("")}</div></div>`; }).join("")}</section>
+        ${done ? (() => { const ok = A.filter((x) => x === 0).length, pct = Math.round((100 * ok) / T.qs.length); return `<section class="card"><p class="score">${ok}<small> /${T.qs.length}</small></p><p class="muted">${esc(T.es)}</p>
+          <h3>Palabras que conviene llevarse</h3><div class="list hard">${T.vocab.map(([en, es]) => `<div class="hitem"><div class="grow"><p class="bt">${esc(en)}</p><p class="small muted">${esc(es)}</p></div><button class="mini" data-say="${esc(en)}" aria-label="Escuchar">${I.speaker}</button><button class="mini" data-book="${esc(en)}" data-bookp="${esc(es)}" aria-label="Guardar en el cuaderno">${I.book}</button></div>`).join("")}</div>
+          <div class="row"><button class="btn primary" data-act="toread">${I.mic} Leelo en voz alta</button><button class="btn" data-act="otro">Otro texto</button></div><p class="tiny">${pct === 100 ? "Entendiste todo." : "Volvé a escucharlo con el texto a la vista: ahí se fija lo que se te escapó."}</p></section>`; })() : ""}</div>`;
+      wireNav(back);
+      const mark = (i) => { $$("#ltext [data-li]").forEach((el) => el.classList.toggle("now", +el.getAttribute("data-li") === i)); };
+      $("[data-act=lplay]").onclick = () => playSeq(ss, null, T.voice, mark);
+      $("[data-act=lslow]").onclick = () => playSeq(ss, 0.6, T.voice, mark);
+      $("[data-act=lstop]").onclick = () => { stopSeq(); mark(-1); };
+      const sh = $("[data-act=show]"); if (sh) sh.onclick = () => { view.shown = true; render(); };
+      $$("[data-q]").forEach((b) => (b.onclick = () => {
+        const qi = +b.getAttribute("data-q"), oi = +b.getAttribute("data-o"); if (A[qi] != null) return;
+        A[qi] = oi; Mic.chime(oi === 0);
+        if (A.filter((x) => x != null).length === T.qs.length) { const pct = Math.round((100 * A.filter((x) => x === 0).length) / T.qs.length); st.q = Math.max(st.q || 0, view.shown ? Math.min(pct, 67) : pct); logHist("leer", pct); }
+        else save();
+        const y = window.scrollY; render(); window.scrollTo(0, y);
+      }));
+      const tr = $("[data-act=toread]"); if (tr) tr.onclick = () => go({ name: "leer", id: T.id, mode: "read", from: back });
+      const ot = $("[data-act=otro]"); if (ot) ot.onclick = () => go({ name: "leer", mode: "listen", from: view.from && view.from.from });
+      return;
+    }
+    const Lr = view.L || (view.L = { i: 0, sc: [] }), i = Lr.i, s = ss[i];
+    if (s == null) {
+      const avg = Math.round(Lr.sc.reduce((a, b) => a + (b || 0), 0) / Math.max(1, Lr.sc.length));
+      app.innerHTML = `<div class="screen stack">${header(T.title, "Leé en voz alta · resultado", true)}
+        <section class="card"><p class="score">${avg}<small> /100</small></p><p class="muted">claridad promedio del texto</p>
+          <div class="list hard">${ss.map((x, k) => `<div class="hitem"><div class="grow"><p class="small">${esc(x)}</p></div><span class="pill ${Lr.sc[k] == null ? "" : Lr.sc[k] >= 70 ? "good" : Lr.sc[k] >= 40 ? "mid" : "bad"}">${Lr.sc[k] == null ? "–" : Lr.sc[k]}</span><button class="mini" data-say="${esc(x)}" aria-label="Escuchar">${I.speaker}</button></div>`).join("")}</div>
+          <div class="row"><button class="btn primary" data-act="again">${I.retry} Leerlo de nuevo</button><button class="btn" data-act="tolisten">${I.ear} Escuchar y responder</button></div></section></div>`;
+      wireNav(back);
+      $("[data-act=again]").onclick = () => { view.L = { i: 0, sc: [] }; render(); };
+      $("[data-act=tolisten]").onclick = () => go({ name: "leer", id: T.id, mode: "listen", from: back });
+      return;
+    }
+    app.innerHTML = `<div class="screen stack">${header(T.title, "Frase " + (i + 1) + " de " + ss.length, true)}${engineCard()}
+      <div class="dots">${ss.map((_, k) => `<i class="${k < i ? (Lr.sc[k] >= 60 ? "done" : "miss") : k === i ? "on" : ""}"></i>`).join("")}</div>
+      <section class="card"><p class="sentence">${esc(s)}</p>
+        <div class="row" style="justify-content:center"><button class="btn sm" data-say="${esc(s)}">${I.speaker} Escuchar</button><button class="btn sm" data-say="${esc(s)}" data-slow>Lento</button></div>${stageHTML("Tocá y leé la frase")}</section>
+      <section class="card" id="resultcard" hidden><div class="stack" id="result"></div><div class="row"><button class="btn primary" id="nextbtn">${i < ss.length - 1 ? "Siguiente frase" : "Ver resultado"} ${I.next}</button></div></section></div>`;
+    wireNav(back);
+    $("#nextbtn").onclick = () => {
+      Lr.i++;
+      if (Lr.i >= ss.length) { const avg = Math.round(Lr.sc.reduce((a, b) => a + (b || 0), 0) / Math.max(1, Lr.sc.length)); st.r = Math.max(st.r || 0, avg); save(); }
+      render(); window.scrollTo(0, 0);
+    };
+    bindStage("sentence", async (audio) => {
+      const r = await analyzeSentence(audio, s), card = $("#resultcard");
+      $("#result").innerHTML = sentenceResultHTML(r);
+      if (!r.silent) { Lr.sc[i] = r.overall; logHist("read", r.overall); fillHeard(); }
+      card.hidden = false; bindCommon(card); card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, "Tocá y leé la frase");
+  }
+
+  /* ---------- pantalla encendida mientras practicás ---------- */
+  const Wake = {
+    s: null,
+    async on() { try { if ("wakeLock" in navigator && !this.s && !document.hidden) { this.s = await navigator.wakeLock.request("screen"); this.s.addEventListener("release", () => { this.s = null; }); } } catch (e) { this.s = null; } },
+    off() { try { if (this.s) this.s.release(); } catch (e) {} this.s = null; }
+  };
+  const WAKE_VIEWS = ["conv", "mision", "iachat", "session", "eco", "leer", "num", "spell", "como", "repaso", "serie", "decir", "guia", "oido"];
+  const wakeSync = () => (WAKE_VIEWS.includes(view.name) ? Wake.on() : Wake.off());
+  /* manos libres: el micrófono se abre solo cuando te toca */
+  function autoMic(still) {
+    if (!ST.settings.handsfree) return;
+    setTimeout(() => { const m = $("#mic"); if (m && still() && Mic.state !== "rec" && !m.classList.contains("busy") && !m.classList.contains("rec")) m.click(); }, 420);
+  }
+
+  const hfChip = () => `<button class="chip hfchip" data-hf aria-pressed="${!!ST.settings.handsfree}">${I.mic} Manos libres</button>`;
+
   /* ---------- arranque ---------- */
+  applyTheme();
   TTS.init();
   render();
+  try { if (sessionStorage.getItem("voz-upd")) { sessionStorage.removeItem("voz-upd"); setTimeout(() => toast("Voz se actualizó a la versión nueva."), 600); } } catch (e) {}
   Eng.cached().then((c) => { if (c) Eng.start(); });
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-  document.addEventListener("visibilitychange", () => { if (document.hidden && Mic.state === "rec") Mic.stop(); });
-  window.__voz = { misText: (t, o) => misAnswer(Object.assign({ text: t, words: t.split(/\s+/).map((w) => ({ w, s: 80 })), wpm: 105, pauses: 0, seconds: 3 }, o || {})), mis: () => MIS, pitchTrack, pitchSVG, convText: (t, o) => convAnswer(Object.assign({ text: t, words: t.split(/\s+/).map((w) => ({ w, s: 80 })), wpm: 105, pauses: 0, seconds: 3 }, o || {})), conv: () => CONV, diagnose, Eng, Mic, ST: () => ST, go, convAudio, aiAudio, openWord, conv: () => CONV, ai: () => AI };
+  /* Versión nueva: el service worker la baja completa y, si no estás en medio de algo, la app se recarga sola. */
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    const hadCtl = !!navigator.serviceWorker.controller; let reloading = false;
+    const reloadNow = () => { if (reloading) return; reloading = true; try { sessionStorage.setItem("voz-upd", "1"); } catch (e) {} location.reload(); };
+    const busy = () => Mic.state === "rec" || ["conv", "mision", "iachat", "session", "repaso", "eco", "leer", "num", "spell"].includes(view.name);
+    const showUpd = () => {
+      if ($("#updbar")) return;
+      const b = document.createElement("div"); b.id = "updbar"; b.className = "updbar"; b.setAttribute("role", "status");
+      b.innerHTML = '<span>Hay una versión nueva de Voz</span><button type="button">Actualizar</button>';
+      b.querySelector("button").onclick = reloadNow; document.body.appendChild(b);
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadCtl) return; if (busy()) showUpd(); else reloadNow(); });
+    navigator.serviceWorker.register("sw.js").then((reg) => {
+      const check = () => { try { reg.update(); } catch (e) {} };
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+      setInterval(check, 30 * 60 * 1000);
+    }).catch(() => {});
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && Mic.state === "rec") Mic.stop(); if (!document.hidden) wakeSync(); });
+  window.__voz = { P3, searchPhrases, numItem, NUMK, nw, yearW, ordW, spellSay, spellVariants, emailVariants, ecoPool, lvlOf, planItems, medalCheck, MEDALS, today, applyTheme, misText: (t, o) => misAnswer(Object.assign({ text: t, words: t.split(/\s+/).map((w) => ({ w, s: 80 })), wpm: 105, pauses: 0, seconds: 3 }, o || {})), mis: () => MIS, pitchTrack, pitchSVG, convText: (t, o) => convAnswer(Object.assign({ text: t, words: t.split(/\s+/).map((w) => ({ w, s: 80 })), wpm: 105, pauses: 0, seconds: 3 }, o || {})), conv: () => CONV, diagnose, Eng, Mic, ST: () => ST, go, convAudio, aiAudio, openWord, conv: () => CONV, ai: () => AI };
 })();

@@ -318,9 +318,54 @@
       return { silent: false, text: t.text, words: t.words.map((w) => ({ w: w.raw.trim(), s: w.s })), seconds: +(audio.length / SR).toFixed(1), wpm: st.speech ? Math.round(n / (st.speech / 60)) : 0, pauses: st.pauses, longest: st.longest, cut: a.length > SR * 30 };
     }
 
+    /* Castellano: transcripción en español y traducción al inglés con el mismo audio.
+       Whisper es multilingüe: cambia solo el comienzo del decodificador. */
+    async function decodeWith(enc, prefix, maxTokens) {
+      const out = [];
+      if (useCache) {
+        try {
+          let o = await model({ encoder_outputs: enc.e, decoder_input_ids: idsTensor(prefix) });
+          let V = o.logits.dims[2]; const L = o.logits.dims[1];
+          let lg = o.logits.data.slice((L - 1) * V, L * V), past = model.getPastKeyValues(o, null);
+          for (let step = 0; step < maxTokens; step++) {
+            const best = pickNext(lg, V, 0, step);
+            if (best === eot || best < 0) break;
+            out.push(best);
+            if (looping(out)) { out.length -= 6; break; }
+            o = await model({ encoder_outputs: enc.e, decoder_input_ids: idsTensor([best]), past_key_values: past });
+            past = model.getPastKeyValues(o, past); lg = o.logits.data; V = o.logits.dims[2];
+          }
+          return out;
+        } catch (e) { out.length = 0; }
+      }
+      for (let step = 0; step < maxTokens; step++) {
+        const ids = prefix.concat(out);
+        const { lg, V } = await logits(enc, ids);
+        const best = pickNext(lg, V, ids.length - 1, step);
+        if (best === eot || best < 0) break;
+        out.push(best);
+        if (looping(out)) { out.length -= 6; break; }
+      }
+      return out;
+    }
+    let esEnc = null;
+    const esPrefix = (task) => ["<|startoftranscript|>", "<|es|>", task, "<|notimestamps|>"].map(tid);
+    async function spanish(audio) {
+      const { st, a } = prep(audio);
+      if (st.silent) return { silent: true };
+      esEnc = await encode(a.length > SR * 30 ? a.subarray(0, SR * 30) : a);
+      const es = tok.decode(await decodeWith(esEnc, esPrefix("<|transcribe|>"), 90), { skip_special_tokens: true }).trim();
+      return { silent: false, es, seconds: +(audio.length / SR).toFixed(1) };
+    }
+    async function translateLast() {
+      if (!esEnc) return { en: "" };
+      const en = tok.decode(await decodeWith(esEnc, esPrefix("<|translate|>"), 90), { skip_special_tokens: true }).trim();
+      return { en };
+    }
+
     async function warm() { const e = await encode(new Float32Array(SR)); nullEnc = e; try { await scoreBody(e, enc1(" Hello."), true); } catch (x) {} }
     async function heardLast() { if (!lastEnc) return { text: "" }; const t = await transcribe(lastEnc, 40); return { text: t.text }; }
-    return { pair, sentence, free, warm, heardLast, speechStats, tok, encode, scoreText, transcribe, get cached() { return useCache; } };
+    return { pair, sentence, free, spanish, translateLast, warm, heardLast, speechStats, tok, encode, scoreText, transcribe, get cached() { return useCache; } };
   }
 
   G.VozEngine = { create, speechStats, trim, SR };

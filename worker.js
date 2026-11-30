@@ -55,6 +55,8 @@ async function handle(ev) {
     else if (m.type === "sentence") result = await eng.sentence(m.audio, m.target, conf, { flagThreshold: m.flagThreshold, strongThreshold: m.strongThreshold, lam: m.lam, skipHeard: true });
     else if (m.type === "heard") result = await eng.heardLast();
     else if (m.type === "free") result = await eng.free(m.audio);
+    else if (m.type === "es") result = await eng.spanish(m.audio);
+    else if (m.type === "tr") result = await eng.translateLast();
     self.postMessage({ type: "result", id: m.id, result });
   } catch (e) {
     self.postMessage({ type: "error", id: m.id, message: String((e && e.message) || e) });
