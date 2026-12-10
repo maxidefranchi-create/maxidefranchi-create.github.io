@@ -44,6 +44,18 @@ La voz se analiza en el dispositivo. No se envía audio a ningún servidor.
 - **Ajustes.** Elegir la voz del teléfono, velocidad, meta diaria, tema claro u oscuro, y copia de seguridad del progreso en un archivo.
 - **Actualizaciones sin vueltas.** Cuando hay una versión nueva se baja completa y la app se recarga sola si no estás en medio de algo. La pantalla no se apaga mientras practicás.
 
+## Voz 4
+
+- **Curso de 24 clases** en cuatro unidades hasta B1. Cada clase junta gramática, vocabulario, un sonido, una charla y escucha sobre un mismo tema, y los pasos se marcan solos cuando se logran.
+- **Gramática en voz alta.** Doce temas con su regla y ocho frases para transformar diciéndolas; el reconocedor verifica la estructura (did go, has been, if I had…).
+- **Vocabulario con repaso espaciado.** Catorce listas, 224 palabras con ejemplo, incluidos phrasal verbs, falsos amigos y conectores. Se aprenden diciéndolas, se repasan de memoria y también de oído.
+- **Chequeo de nivel.** Unos diez minutos de escucha, vocabulario, gramática, pronunciación y habla libre, con nivel estimado, gráfico por habilidad y comparación con el chequeo anterior.
+- **Charlas modelo.** Cada charla completa en dos voces, con texto que se puede ocultar y traducción, antes de hacerla uno mismo.
+- **Buscador** de clases, charlas, misiones, sonidos, temas, palabras y frases, por texto o por voz en castellano.
+- **Bienvenida** para quien recién llega, con meta diaria, acento y prueba de micrófono.
+- **Desafíos de la semana**, minutos de práctica, el personaje que se anima mientras habla, vibración al acertar, letra más grande, recordatorio diario para el calendario, número de repasos pendientes en el ícono y accesos directos desde el ícono de la app.
+- **Más correcciones** automáticas en las charlas para errores típicos de hispanohablantes (can to, more easy, listen music, discuss about, informations y otros).
+
 ## Créditos
 
 - Reconocimiento: Whisper (OpenAI, licencia MIT), versión ONNX cuantizada de Xenova.

@@ -1,7 +1,7 @@
 /* Service worker de Voz: la app abre sin internet y se actualiza sola.
    Solo atiende sus propios archivos; otras apps del mismo sitio (como /portugues/) quedan afuera. */
-const V = "voz-shell-v11";
-const SHELL = ["./", "index.html", "app.css", "app.js", "data.js", "conf.js", "priors.js", "sizes.js", "mouth.js", "sounds.js", "convos.js", "extra.js", "plus.js", "plus3.js", "dict.json", "engine.js", "worker.js", "manifest.webmanifest",
+const V = "voz-shell-v12";
+const SHELL = ["./", "index.html", "app.css", "app.js", "data.js", "conf.js", "priors.js", "sizes.js", "mouth.js", "sounds.js", "convos.js", "extra.js", "plus.js", "plus3.js", "plus4.js", "dict.json", "engine.js", "worker.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
   "fonts/bricolage-grotesque-latin-500-normal.woff2", "fonts/bricolage-grotesque-latin-700-normal.woff2",
   "fonts/atkinson-hyperlegible-latin-400-normal.woff2", "fonts/atkinson-hyperlegible-latin-700-normal.woff2",
